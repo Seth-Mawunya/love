@@ -26,8 +26,14 @@ if ('serviceWorker' in navigator && location.protocol === 'https:') {
 
 function boot() {
   update.init({ isBusy });
+  // An invite link for a nest this phone isn't in yet: offer to add it.
+  const invite = cleanCode((location.hash.match(/join=([A-Za-z0-9-]+)/) || [])[1]);
+  const known = store.nests().some((n) => n.code === invite);
   if (!store.get().pair) renderWelcome();
-  else startApp();
+  else if (invite && !known) {
+    store.startNew();
+    renderWelcome({ adding: true });
+  } else startApp();
 }
 
 /* ---------------- pairing ---------------- */
@@ -64,17 +70,27 @@ async function shareInvite(code) {
   }
 }
 
-function renderWelcome() {
+const LOCATION_NOTE = '📍 Location sharing starts on: your love can see where you are when they tap “Where are you?” while Sweet Nest is open on your phone. You’ll get a note each time, and you can turn it off in the Us tab.';
+
+// Open the nest that is now active. The first time we start the app here; after that a reload gives a clean start.
+function enterNest() {
+  history.replaceState(null, '', location.pathname + location.search + '#/home');
+  if (started) location.reload();
+  else startApp();
+}
+
+function renderWelcome({ adding = false } = {}) {
   const hashCode = cleanCode((location.hash.match(/join=([A-Za-z0-9-]+)/) || [])[1]);
   app.innerHTML = `
     <main class="welcome">
+      ${adding ? '<button class="btn btn--ghost" type="button" id="back">← Back to my nest</button>' : ''}
       <header class="welcome__hero">
         <span class="welcome__logo" aria-hidden="true">💞</span>
-        <h1 class="welcome__title">Sweet Nest</h1>
-        <p class="welcome__sub">A tiny place just for the two of you.</p>
+        <h1 class="welcome__title">${adding ? 'Add another nest' : 'Sweet Nest'}</h1>
+        <p class="welcome__sub">${adding ? 'Start a new nest or join one with a code. Your other nests stay safe.' : 'A tiny place just for the two of you.'}</p>
       </header>
 
-      ${installCard()}
+      ${adding ? '' : installCard()}
 
       <section class="card" ${hashCode ? 'hidden' : ''} id="create-card">
         <h2>Start our nest</h2>
@@ -101,13 +117,18 @@ function renderWelcome() {
           <p class="card__hint">Got a new phone? Join again with the same code and pick who you were.</p>
         </form>
       </section>
+      <p class="card__hint center">${LOCATION_NOTE}</p>
     </main>`;
 
   bindInstall(app);
+  app.querySelector('#back')?.addEventListener('click', () => {
+    history.replaceState(null, '', location.pathname + location.search + '#/home');
+    location.reload();
+  });
 
   app.querySelector('#create')?.addEventListener('click', () => {
     const code = newCode();
-    store.update((s) => { s.pair = { code, role: 'a' }; });
+    store.update((s) => { s.pair = { code, role: 'a' }; s.createdAt = Date.now(); });
     renderCreated(code);
   });
 
@@ -119,9 +140,16 @@ function renderWelcome() {
       toast('The code has 8 letters and numbers, like ABCD-2345');
       return;
     }
-    store.update((s) => { s.pair = { code, role: fd.get('role') }; });
-    history.replaceState(null, '', location.pathname + location.search + '#/home');
-    startApp();
+    const pair = { code, role: fd.get('role') };
+    if (store.hasNest(store.nestIdOf(pair))) {
+      store.switchTo(store.nestIdOf(pair));
+      toast('You’re already in this nest — opening it');
+      if (started) setTimeout(enterNest, 800);
+      else location.reload();
+      return;
+    }
+    store.update((s) => { s.pair = pair; s.createdAt = Date.now(); });
+    enterNest();
   });
 }
 
@@ -146,10 +174,7 @@ function renderCreated(code) {
       </section>
     </main>`;
   app.querySelector('#share').addEventListener('click', () => shareInvite(code));
-  app.querySelector('#go').addEventListener('click', () => {
-    history.replaceState(null, '', location.pathname + location.search + '#/home');
-    startApp();
-  });
+  app.querySelector('#go').addEventListener('click', enterNest);
 }
 
 function installCard() {
@@ -409,6 +434,35 @@ function nameEditor(role, label) {
     </fieldset>`;
 }
 
+function nestsCard() {
+  const active = store.activeId();
+  const list = store.nests().sort((x, y) => (x.id === active ? -1 : y.id === active ? 1 : (y.lastSeen || 0) - (x.lastSeen || 0)));
+  return `
+    <section class="card" id="nests">
+      <h2>🪺 My nests</h2>
+      <p class="card__hint">${list.length > 1 ? `You have ${list.length} nests on this phone. Only the open one is connected.` : 'You can add more nests, each with its own code, chat and games.'}</p>
+      <ul class="nest-list">
+        ${list
+          .map((n) => {
+            const partner = n.partner || { name: n.role === 'a' ? 'Sugar' : 'Honey', emoji: '💗' };
+            const meP = n.me || { name: n.role === 'a' ? 'Honey' : 'Sugar' };
+            const isActive = n.id === active;
+            return `
+            <li class="nest-item">
+              <span class="avatar avatar--small avatar--${n.role === 'a' ? 'b' : 'a'}" aria-hidden="true">${esc(partner.emoji)}</span>
+              <span class="nest-item__text">
+                <strong>${esc(partner.name)}</strong>
+                <small>${prettyCode(n.code)} · you’re ${esc(meP.name)}${n.lastSeen ? ` · last together ${ago(n.lastSeen)}` : ''}</small>
+              </span>
+              ${isActive ? '<span class="pill pill--online">Open</span>' : `<button class="btn" type="button" data-switch="${esc(n.id)}">Open</button>`}
+            </li>`;
+          })
+          .join('')}
+      </ul>
+      <button class="btn btn--block" type="button" id="add-nest">＋ Start or join another nest</button>
+    </section>`;
+}
+
 function renderSettings(view) {
   const s = store.get();
   const me = store.me();
@@ -416,6 +470,8 @@ function renderSettings(view) {
   const picked = { a: s.people.a.emoji, b: s.people.b.emoji };
 
   view.innerHTML = `
+    ${nestsCard()}
+
     <form class="card" id="names">
       <h2>Our sweet names</h2>
       <p class="card__hint">Either of you can change both names. It updates on both phones.</p>
@@ -427,10 +483,10 @@ function renderSettings(view) {
     <section class="card">
       <h2>Location</h2>
       <label class="toggle">
-        <span>Let ${esc(store.nameOf(them))} see where I am without asking me each time</span>
+        <span>Share my location with ${esc(store.nameOf(them))} when they tap “Where are you?”</span>
         <input type="checkbox" id="auto" ${s.autoShare ? 'checked' : ''}>
       </label>
-      <p class="card__hint">Your location is only sent when ${esc(store.nameOf(them))} taps “Where are you?” and Sweet Nest is open on your phone.</p>
+      <p class="card__hint">On by default. Your location is only sent while Sweet Nest is open on your phone, and you get a note each time ${esc(store.nameOf(them))} looks. Turn it off and your phone asks you first every time.</p>
     </section>
 
     <section class="card" id="notify">
@@ -546,15 +602,32 @@ function renderSettings(view) {
     }
   });
 
+  view.querySelectorAll('[data-switch]').forEach((b) =>
+    b.addEventListener('click', () => {
+      link.stop();
+      store.switchTo(b.dataset.switch);
+      location.hash = '#/home';
+      location.reload();
+    })
+  );
+  view.querySelector('#add-nest').addEventListener('click', () => {
+    current.cleanup?.();
+    link.stop();
+    store.startNew();
+    history.replaceState(null, '', location.pathname + location.search);
+    renderWelcome({ adding: true });
+  });
+
   view.querySelector('#leave').addEventListener('click', async () => {
+    const others = store.nests().length - 1;
     const ok = await ask({
       title: 'Leave this nest?',
-      text: 'This phone will forget the code, names and chat. You can join again with the same code.',
+      text: `This phone will forget this nest’s code, names and chat. You can join again with the same code.${others ? ` Your other ${others === 1 ? 'nest stays' : others + ' nests stay'}.` : ''}`,
       actions: [{ label: 'Leave', value: true, style: 'danger' }, { label: 'Stay', value: false }],
     });
     if (ok) {
       link.stop();
-      store.reset();
+      store.removeNest(store.activeId());
       location.hash = '';
       location.reload();
     }

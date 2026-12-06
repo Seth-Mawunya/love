@@ -19,9 +19,10 @@ A tiny web app just for two: live chat, love buzzes, "Where are you?" location o
 |---|---|
 | 💬 Chat | Live messages, typing indicator. Messages wait on your phone until you're both in the app, then they send. |
 | 💗 Buzzes | Thinking of you, kiss, hug, miss you: floating hearts and a vibration (Android). |
-| 📍 Where are you? | Tap to ask. Their phone asks them to share (or shares on its own if they turned on "always let them see"). Shows both pins, the distance and "Open in Maps". |
+| 📍 Where are you? | Tap to ask. Location sharing starts on for new nests, so their phone answers by itself and shows them a note that you looked. Each person can turn it off in **Us**, and then their phone asks them first. Shows both pins, the distance and "Open in Maps". |
 | 🎮 Games | Tic-Tac-Toe, Connect Four, Draw Together, How Well Do You Know Me?, Would You Rather, Truth or Dare. |
 | 🔔 Notifications | With the free [ntfy](https://ntfy.sh) app, you get a notification for messages, buzzes, game moves and location requests while Sweet Nest is closed. Set it up in the **Us** tab. |
+| 🪺 My nests | One phone can hold several nests, each with its own code, partner, chat and games. Add, open or leave them in the **Us** tab. Only the open nest is connected. |
 | ⚙️ Us | Either of you can edit both names and emojis. Location, notification and sound settings. |
 
 ## Good to know

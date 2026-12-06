@@ -1,7 +1,11 @@
 // Everything is saved on this device only (localStorage). No database.
+// One phone can hold several nests. Each nest keeps its own code, partner, chat, games and settings;
+// only the open (active) nest is connected at a time.
 // Add ?profile=x to the URL to keep a separate copy (handy for testing two people on one computer).
 const profile = new URLSearchParams(location.search).get('profile');
-const KEY = 'sweetnest.v1' + (profile ? '.' + profile : '');
+const BASE = 'sweetnest.v1' + (profile ? '.' + profile : '');
+const REGISTRY_KEY = BASE + '.nests';
+const dataKey = (id) => `${BASE}.n.${id}`;
 const MAX_MESSAGES = 600;
 
 const DEFAULTS = {
@@ -13,7 +17,7 @@ const DEFAULTS = {
   },
   messages: [], // { id, from, text, kind, ts, st }
   unread: 0,
-  autoShare: false,
+  autoShare: true, // location sharing is on by default; each person can turn it off in Us
   sound: true,
   locs: { a: null, b: null }, // { lat, lng, acc, ts }
   games: {},
@@ -21,28 +25,89 @@ const DEFAULTS = {
   push: { send: true, preview: true, setupDone: false },
   partnerIOS: null,
   pendingAsk: 0,
+  createdAt: 0,
 };
 
 const clone = (o) => JSON.parse(JSON.stringify(o));
+export const nestIdOf = (pair) => `${pair.code}-${pair.role}`;
 
-function load() {
+function readRegistry() {
   try {
-    const raw = localStorage.getItem(KEY);
+    const r = JSON.parse(localStorage.getItem(REGISTRY_KEY));
+    if (r && Array.isArray(r.list)) return r;
+  } catch { /* fall through */ }
+  return null;
+}
+
+function writeRegistry() {
+  try { localStorage.setItem(REGISTRY_KEY, JSON.stringify(registry)); } catch { /* storage blocked */ }
+}
+
+// Older versions kept one nest under BASE. Move it into the list of nests.
+function loadRegistry() {
+  const existing = readRegistry();
+  if (existing) return existing;
+  const reg = { active: null, list: [] };
+  const old = localStorage.getItem(BASE);
+  if (old) {
+    try {
+      const s = JSON.parse(old);
+      if (s.pair) {
+        const id = nestIdOf(s.pair);
+        localStorage.setItem(dataKey(id), old);
+        reg.active = id;
+        reg.list.push({ id, code: s.pair.code, role: s.pair.role });
+      }
+      localStorage.removeItem(BASE);
+    } catch { /* leave the old data where it is */ }
+  }
+  localStorage.setItem(REGISTRY_KEY, JSON.stringify(reg));
+  return reg;
+}
+
+function loadNest(id) {
+  try {
+    const raw = id && localStorage.getItem(dataKey(id));
     if (raw) {
       const saved = JSON.parse(raw);
-      return { ...clone(DEFAULTS), ...saved, people: { ...clone(DEFAULTS.people), ...saved.people }, push: { ...DEFAULTS.push, ...saved.push } };
+      return {
+        ...clone(DEFAULTS),
+        ...saved,
+        people: { ...clone(DEFAULTS.people), ...saved.people },
+        push: { ...DEFAULTS.push, ...saved.push },
+      };
     }
   } catch { /* fall through to defaults */ }
   return clone(DEFAULTS);
 }
 
-let state = load();
+let registry = loadRegistry();
+if (registry.active && !registry.list.some((n) => n.id === registry.active)) registry.active = registry.list[0]?.id || null;
+let state = loadNest(registry.active);
 const listeners = new Set();
+if (state.pair) save(); // keeps the list of nests up to date with names
 
 export const get = () => state;
 
 export function save() {
-  try { localStorage.setItem(KEY, JSON.stringify(state)); } catch { /* storage full or blocked */ }
+  if (!state.pair) return;
+  const id = nestIdOf(state.pair);
+  try { localStorage.setItem(dataKey(id), JSON.stringify(state)); } catch { /* storage full or blocked */ }
+  const other = state.pair.role === 'a' ? 'b' : 'a';
+  const summary = {
+    id,
+    code: state.pair.code,
+    role: state.pair.role,
+    me: state.people[state.pair.role],
+    partner: state.people[other],
+    lastSeen: state.lastSeen,
+    createdAt: state.createdAt,
+  };
+  const i = registry.list.findIndex((n) => n.id === id);
+  if (i >= 0) registry.list[i] = summary;
+  else registry.list.push(summary);
+  registry.active = id;
+  writeRegistry();
 }
 
 export function update(fn) {
@@ -57,10 +122,31 @@ export function subscribe(fn) {
   return () => listeners.delete(fn);
 }
 
-export function reset() {
-  localStorage.removeItem(KEY);
+/* ---- nests on this phone ---- */
+
+export const nests = () => registry.list.slice();
+export const activeId = () => registry.active;
+export const hasNest = (id) => registry.list.some((n) => n.id === id);
+
+// Start a blank nest in memory. It's saved (and becomes active) once it gets a code.
+export function startNew() {
   state = clone(DEFAULTS);
 }
+
+export function switchTo(id) {
+  if (!hasNest(id)) return;
+  registry.active = id;
+  writeRegistry();
+}
+
+export function removeNest(id) {
+  localStorage.removeItem(dataKey(id));
+  registry.list = registry.list.filter((n) => n.id !== id);
+  if (registry.active === id) registry.active = registry.list[0]?.id || null;
+  writeRegistry();
+}
+
+/* ---- people ---- */
 
 export const me = () => state.pair?.role;
 export const them = () => (state.pair?.role === 'a' ? 'b' : 'a');

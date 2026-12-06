@@ -3,6 +3,7 @@
 import * as store from './store.js';
 import * as link from './link.js';
 import { esc, toast, ask, ago } from './ui.js';
+import * as push from './push.js';
 
 let api;
 let map = null;
@@ -12,12 +13,23 @@ let waitTimer = null;
 let infoEl = null;
 let promptOpen = false;
 
+const ASK_KEEP_MS = 15 * 60000;
+
 export function init(appApi) {
   api = appApi;
+  // If I asked while they were away, ask again as soon as they open the app.
+  link.on('_open', () => {
+    if (Date.now() - store.get().pendingAsk < ASK_KEEP_MS) {
+      link.send({ t: 'loc-req' });
+      waiting = true;
+      updateInfo();
+    }
+  });
   link.on('loc-req', onRequest);
   link.on('loc', onLocation);
   link.on('loc-no', (d) => {
     stopWaiting();
+    store.update((s) => { s.pendingAsk = 0; });
     const name = store.nameOf(store.them());
     const why = d.reason === 'declined' ? `${name} said “not right now” 🙈` : `${name}’s phone couldn’t get a location (${d.reason || 'unknown'}).`;
     toast(why);
@@ -76,7 +88,7 @@ async function onRequest() {
 function onLocation(d) {
   const lat = +d.lat, lng = +d.lng;
   if (!Number.isFinite(lat) || !Number.isFinite(lng)) return;
-  store.update((s) => { s.locs[store.them()] = { lat, lng, acc: +d.acc || 0, ts: +d.ts || Date.now() }; });
+  store.update((s) => { s.locs[store.them()] = { lat, lng, acc: +d.acc || 0, ts: +d.ts || Date.now() }; s.pendingAsk = 0; });
   const wasWaiting = waiting;
   stopWaiting();
   if (api.route() === 'where') {
@@ -95,7 +107,9 @@ function stopWaiting() {
 function requestTheirs() {
   const name = store.nameOf(store.them());
   if (!link.isOnline()) {
-    toast(`${name} isn’t in the app right now — showing the last spot you got.`);
+    store.update((s) => { s.pendingAsk = Date.now(); });
+    push.notifyPartner({ title: `📍 ${store.nameOf(store.me())}`, body: 'wants to see where you are — open Sweet Nest to share', path: '#/where' });
+    toast(`${name} isn’t in the app right now. We sent a notification and will ask again when they open it.`);
     updateInfo();
     return;
   }

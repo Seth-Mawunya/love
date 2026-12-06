@@ -4,6 +4,7 @@ import { esc, toast, ask, isStandalone, isIOS, ago } from './ui.js';
 import * as chat from './chat.js';
 import * as where from './where.js';
 import * as games from './games/index.js';
+import * as push from './push.js';
 
 const app = document.getElementById('app');
 const CODE_CHARS = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
@@ -211,6 +212,7 @@ function startApp() {
 
   if (!started) {
     started = true;
+    push.init();
     chat.init(appApi);
     where.init(appApi);
     games.init(appApi);
@@ -365,6 +367,12 @@ function renderHome(view) {
         ).join('')}
       </div>
     </section>
+    ${store.get().push.setupDone ? '' : `
+    <section class="card">
+      <h2>🔔 Get notified when the app is closed</h2>
+      <p class="card__hint">Takes one minute with the free ntfy app.</p>
+      <a class="btn btn--primary btn--block" href="#/settings">Set up notifications</a>
+    </section>`}
     ${installCard()}`;
 
   view.querySelectorAll('[data-edit]').forEach((b) => b.addEventListener('click', () => appApi.go('#/settings')));
@@ -412,6 +420,31 @@ function renderSettings(view) {
         <input type="checkbox" id="auto" ${s.autoShare ? 'checked' : ''}>
       </label>
       <p class="card__hint">Your location is only sent when ${esc(store.nameOf(them))} taps “Where are you?” and Sweet Nest is open on your phone.</p>
+    </section>
+
+    <section class="card" id="notify">
+      <h2>🔔 Notifications</h2>
+      <p class="card__hint">Get a notification when ${esc(store.nameOf(them))} sends you something and Sweet Nest is closed. This uses the free ntfy app. You don’t need an account.</p>
+      <ol class="steps">
+        <li>Install ntfy: <a href="https://apps.apple.com/app/ntfy/id1625396347" target="_blank" rel="noopener">App Store</a> · <a href="https://play.google.com/store/apps/details?id=io.heckel.ntfy" target="_blank" rel="noopener">Google Play</a></li>
+        <li>Open ntfy, tap <strong>+</strong> and subscribe to this name (keep the server as ntfy.sh):</li>
+      </ol>
+      <p class="code-display code-display--small" id="topic">…</p>
+      <div class="btn-row">
+        <button class="btn" type="button" id="copy-topic">Copy name</button>
+        ${isIOS() ? '' : '<a class="btn" id="open-ntfy" href="#">Open in ntfy</a>'}
+      </div>
+      <ol class="steps" start="3"><li>Check it works:</li></ol>
+      <button class="btn btn--primary btn--block" type="button" id="test-push">Send me a test notification</button>
+      <label class="toggle">
+        <span>Send ${esc(store.nameOf(them))} a notification when they’re not in the app</span>
+        <input type="checkbox" id="push-send" ${s.push.send ? 'checked' : ''}>
+      </label>
+      <label class="toggle">
+        <span>Show the message text in notifications</span>
+        <input type="checkbox" id="push-preview" ${s.push.preview ? 'checked' : ''}>
+      </label>
+      <p class="card__hint">Notifications go through ntfy.sh, which keeps them for up to 12 hours. Turn off message text to send “sent you something sweet 💌” instead.</p>
     </section>
 
     <section class="card">
@@ -462,6 +495,31 @@ function renderSettings(view) {
   });
 
   view.querySelector('#auto').addEventListener('change', (e) => store.update((st) => { st.autoShare = e.target.checked; }));
+  push.topicFor(me).then((topic) => {
+    const t = view.querySelector('#topic');
+    if (t) t.textContent = topic;
+    const open = view.querySelector('#open-ntfy');
+    if (open) open.href = `ntfy://ntfy.sh/${topic}`;
+    view.querySelector('#copy-topic').addEventListener('click', async () => {
+      try {
+        await navigator.clipboard.writeText(topic);
+        toast('Name copied — paste it in ntfy');
+      } catch {
+        toast('Select the name above and copy it');
+      }
+    });
+  });
+  view.querySelector('#test-push').addEventListener('click', async (e) => {
+    e.target.disabled = true;
+    const ok = await push.testMine();
+    e.target.disabled = false;
+    if (ok) {
+      store.update((st) => { st.push.setupDone = true; });
+      toast('Sent! Check ntfy on this phone 🔔');
+    } else toast('Couldn’t reach ntfy. Check your internet and try again.');
+  });
+  view.querySelector('#push-send').addEventListener('change', (e) => store.update((st) => { st.push.send = e.target.checked; }));
+  view.querySelector('#push-preview').addEventListener('change', (e) => store.update((st) => { st.push.preview = e.target.checked; }));
   view.querySelector('#sound').addEventListener('change', (e) => store.update((st) => { st.sound = e.target.checked; }));
   view.querySelector('#invite').addEventListener('click', () => shareInvite(s.pair.code));
 

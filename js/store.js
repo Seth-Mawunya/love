@@ -18,6 +18,9 @@ const DEFAULTS = {
   locs: { a: null, b: null }, // { lat, lng, acc, ts }
   games: {},
   lastSeen: 0,
+  push: { send: true, preview: true, setupDone: false },
+  partnerIOS: null,
+  pendingAsk: 0,
 };
 
 const clone = (o) => JSON.parse(JSON.stringify(o));
@@ -27,7 +30,7 @@ function load() {
     const raw = localStorage.getItem(KEY);
     if (raw) {
       const saved = JSON.parse(raw);
-      return { ...clone(DEFAULTS), ...saved, people: { ...clone(DEFAULTS.people), ...saved.people } };
+      return { ...clone(DEFAULTS), ...saved, people: { ...clone(DEFAULTS.people), ...saved.people }, push: { ...DEFAULTS.push, ...saved.push } };
     }
   } catch { /* fall through to defaults */ }
   return clone(DEFAULTS);

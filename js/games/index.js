@@ -1,6 +1,7 @@
 import * as store from '../store.js';
 import * as link from '../link.js';
 import { esc, toast } from '../ui.js';
+import * as push from '../push.js';
 import ttt from './ttt.js';
 import connect4 from './connect4.js';
 import draw from './draw.js';
@@ -33,6 +34,7 @@ function ctxFor(g) {
       store.update((s) => { s.games[g.id] = next; });
       link.send({ t: 'game', g: g.id, s: next, live: true });
       if (openId === g.id) reopen?.();
+      push.notifyPartner({ title: `${g.emoji} ${store.nameOf(store.me())}`, body: `played ${g.title} — your turn!`, path: '#/games/' + g.id, game: g.id });
     },
   };
 }

@@ -1,6 +1,7 @@
 import * as store from './store.js';
 import * as link from './link.js';
 import { esc, toast, hearts, vibrate, chime, time } from './ui.js';
+import * as push from './push.js';
 
 const BUZZ_TEXT = {
   love: ['💗', 'is thinking of you', 'You sent “thinking of you”'],
@@ -33,11 +34,13 @@ function add(text, kind) {
 
 export function sendText(text) {
   add(text, 'text');
+  push.notifyPartner({ title: `💬 ${store.nameOf(store.me())}`, body: push.preview(text.slice(0, 200)), path: '#/chat' });
 }
 
 export function sendBuzz(k) {
-  const [emoji] = BUZZ_TEXT[k] || BUZZ_TEXT.love;
+  const [emoji, words] = BUZZ_TEXT[k] || BUZZ_TEXT.love;
   add(k, 'buzz');
+  push.notifyPartner({ title: `${emoji} ${store.nameOf(store.me())}`, body: words, path: '#/chat' });
   hearts(emoji, 8);
   toast(link.isOnline() ? `${emoji} Sent to ${store.nameOf(store.them())}` : `${emoji} Saved — it’ll fly over when you’re both here`);
 }

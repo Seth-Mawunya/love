@@ -21,11 +21,12 @@ A tiny web app just for two: live chat, love buzzes, "Where are you?" location o
 | 💗 Buzzes | Thinking of you, kiss, hug, miss you: floating hearts and a vibration (Android). |
 | 📍 Where are you? | Tap to ask. Their phone asks them to share (or shares on its own if they turned on "always let them see"). Shows both pins, the distance and "Open in Maps". |
 | 🎮 Games | Tic-Tac-Toe, Connect Four, Draw Together, How Well Do You Know Me?, Would You Rather, Truth or Dare. |
-| ⚙️ Us | Either of you can edit both names and emojis. Location and sound settings. |
+| 🔔 Notifications | With the free [ntfy](https://ntfy.sh) app, you get a notification for messages, buzzes, game moves and location requests while Sweet Nest is closed. Set it up in the **Us** tab. |
+| ⚙️ Us | Either of you can edit both names and emojis. Location, notification and sound settings. |
 
 ## Good to know
 
-- Both apps need to be **open at the same time** to talk live. There's no server in between to hold messages.
+- Both apps need to be **open at the same time** to talk live. Phones close a web app's connection when it's in the background, so a notification (through ntfy) is what tells your partner to open it. Then it reconnects in a few seconds and waiting messages arrive.
 - Phones pause web apps in the background, so **location only works while the app is open** on that phone. Your partner sees your last shared spot and how long ago it was shared.
 - On iPhone, the Home Screen app keeps its own storage, separate from Safari. That's why joining uses a code: open the app from the Home Screen, then join.
 - New phone? Join again with the same code and pick who you were.
@@ -40,6 +41,7 @@ js/app.js             pairing, home, settings, router
 js/link.js            the phone-to-phone connection
 js/chat.js            chat and buzzes
 js/where.js           location
+js/push.js            notifications through ntfy.sh
 js/games/*.js         games
 sw.js                 offline cache (bump VERSION after changing files)
 ```

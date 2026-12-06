@@ -1,0 +1,29 @@
+// Changed by bump.ps1 on every release. Phones compare this with the live copy to know an update is out.
+export const APP_VERSION = '20261206-232515';
+
+// Files refreshed before the app reloads into a new version.
+export const FILES = [
+  './',
+  'index.html',
+  'manifest.webmanifest',
+  'css/theme.css',
+  'css/app.css',
+  'js/version.js',
+  'js/update.js',
+  'js/app.js',
+  'js/store.js',
+  'js/link.js',
+  'js/ui.js',
+  'js/chat.js',
+  'js/where.js',
+  'js/push.js',
+  'js/games/index.js',
+  'js/games/shared.js',
+  'js/games/decks.js',
+  'js/games/ttt.js',
+  'js/games/connect4.js',
+  'js/games/draw.js',
+  'js/games/quiz.js',
+  'js/games/wyr.js',
+  'js/games/tod.js',
+];

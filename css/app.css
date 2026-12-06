@@ -405,6 +405,7 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .ttt {
   display: grid;
   grid-template-columns: repeat(3, 1fr);
+  grid-template-rows: repeat(3, 1fr);
   gap: var(--space-2);
   width: min(100%, 340px);
   margin: 0 auto;
@@ -504,6 +505,26 @@ dialog.sheet::backdrop { background: var(--c-overlay); }
 .sheet__title { font-size: var(--fs-l); font-weight: 800; margin-bottom: var(--space-2); }
 .sheet__text { color: var(--c-muted); margin-bottom: var(--space-4); }
 .sheet__actions { display: flex; flex-direction: column; gap: var(--space-2); }
+
+/* ---------- update bar ---------- */
+.update-bar {
+  position: fixed;
+  left: 50%;
+  bottom: calc(72px + env(safe-area-inset-bottom));
+  transform: translateX(-50%);
+  width: min(92vw, 420px);
+  z-index: 2100;
+  min-height: var(--tap);
+  padding: var(--space-3) var(--space-4);
+  border: 0;
+  border-radius: var(--radius-pill);
+  background: var(--c-primary);
+  color: var(--c-on-primary);
+  font-weight: 800;
+  box-shadow: var(--shadow);
+  cursor: pointer;
+  animation: toast-in 0.25s ease;
+}
 
 /* ---------- toasts & hearts ---------- */
 #toasts {

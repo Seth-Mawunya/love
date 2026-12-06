@@ -5,6 +5,7 @@ import * as chat from './chat.js';
 import * as where from './where.js';
 import * as games from './games/index.js';
 import * as push from './push.js';
+import * as update from './update.js';
 
 const app = document.getElementById('app');
 const CODE_CHARS = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
@@ -24,6 +25,7 @@ if ('serviceWorker' in navigator && location.protocol === 'https:') {
 }
 
 function boot() {
+  update.init({ isBusy });
   if (!store.get().pair) renderWelcome();
   else startApp();
 }
@@ -232,6 +234,15 @@ function startApp() {
   renderStatus(link.getStatus());
   renderUnread();
   render();
+}
+
+// Busy = in a game, typing, or answering a question. We don't reload the app under you then.
+function isBusy() {
+  if (document.querySelector('dialog[open]')) return true;
+  if (current.route === 'games' && current.arg) return true;
+  if ((document.querySelector('#msg')?.value || '').trim()) return true;
+  const el = document.activeElement;
+  return !!el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA') && !!el.value;
 }
 
 const appApi = {

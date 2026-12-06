@@ -43,7 +43,18 @@ js/chat.js            chat and buzzes
 js/where.js           location
 js/push.js            notifications through ntfy.sh
 js/games/*.js         games
-sw.js                 offline cache (bump VERSION after changing files)
+js/version.js         app version (stamped by bump.ps1)
+js/update.js          checks for new versions and updates the app
+sw.js                 offline cache
+bump.ps1              run before every push so phones update themselves
 ```
+
+## Updating the app
+
+1. Change the files.
+2. Run `./bump.ps1` (stamps a new version).
+3. Commit and push. GitHub Pages is live about a minute later.
+
+Each phone checks for a new version whenever the app opens or comes back on screen, and every 5 minutes while open. If nobody is in the middle of something, it updates by itself. During a game, while typing, or while answering a question, it shows a **✨ New version — tap to update** button instead.
 
 Test two people on one computer by opening `?profile=one` and `?profile=two` in two tabs.

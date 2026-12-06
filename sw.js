@@ -1,5 +1,5 @@
 // Keeps the app files on the phone so it opens fast. Bump VERSION when you change files.
-const VERSION = 'sweetnest-v2';
+const VERSION = 'sweetnest-20261206-232515';
 const SHELL = [
   './',
   'index.html',
@@ -13,6 +13,8 @@ const SHELL = [
   'js/chat.js',
   'js/where.js',
   'js/push.js',
+  'js/version.js',
+  'js/update.js',
   'js/games/index.js',
   'js/games/shared.js',
   'js/games/decks.js',
@@ -42,6 +44,7 @@ self.addEventListener('fetch', (e) => {
   const req = e.request;
   if (req.method !== 'GET') return;
   const url = new URL(req.url);
+  if (url.searchParams.has('check')) return; // update checks always go straight to the internet
 
   // Our own files: try the network first so updates arrive, fall back to the saved copy.
   if (url.origin === location.origin) {

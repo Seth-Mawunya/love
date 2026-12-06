@@ -1,0 +1,495 @@
+import * as store from './store.js';
+import * as link from './link.js';
+import { esc, toast, ask, isStandalone, isIOS, ago } from './ui.js';
+import * as chat from './chat.js';
+import * as where from './where.js';
+import * as games from './games/index.js';
+
+const app = document.getElementById('app');
+const CODE_CHARS = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
+const EMOJIS = ['🍯', '🍬', '🧸', '🐻', '🐰', '🦋', '🌸', '🌻', '🍓', '🍒', '🧁', '🍩', '☀️', '🌙', '⭐', '👑', '🐱', '🐶', '💎', '🦄'];
+const SITE = location.origin + location.pathname.replace(/index\.html$/, '');
+
+let deferredInstall = null;
+let current = { route: null, cleanup: null };
+
+window.addEventListener('beforeinstallprompt', (e) => {
+  e.preventDefault();
+  deferredInstall = e;
+});
+
+if ('serviceWorker' in navigator && location.protocol === 'https:') {
+  navigator.serviceWorker.register('sw.js').catch(() => {});
+}
+
+function boot() {
+  if (!store.get().pair) renderWelcome();
+  else startApp();
+}
+
+/* ---------------- pairing ---------------- */
+
+const newCode = () => {
+  const bytes = crypto.getRandomValues(new Uint8Array(8));
+  return Array.from(bytes, (b) => CODE_CHARS[b % CODE_CHARS.length]).join('');
+};
+const cleanCode = (s) => String(s || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+const prettyCode = (c) => c.slice(0, 4) + '-' + c.slice(4);
+
+function inviteText(code) {
+  return (
+    `💕 Join me on Sweet Nest!\n\n` +
+    `1. Open ${SITE}#join=${code}\n` +
+    `2. Add it to your Home Screen (Share → Add to Home Screen)\n` +
+    `3. Open Sweet Nest and join with our code: ${prettyCode(code)}`
+  );
+}
+
+async function shareInvite(code) {
+  const text = inviteText(code);
+  if (navigator.share) {
+    try {
+      await navigator.share({ title: 'Sweet Nest', text });
+      return;
+    } catch { /* cancelled — fall back to copy */ }
+  }
+  try {
+    await navigator.clipboard.writeText(text);
+    toast('Invite copied — paste it to your love 💌');
+  } catch {
+    toast('Copy this code: ' + prettyCode(code));
+  }
+}
+
+function renderWelcome() {
+  const hashCode = cleanCode((location.hash.match(/join=([A-Za-z0-9-]+)/) || [])[1]);
+  app.innerHTML = `
+    <main class="welcome">
+      <header class="welcome__hero">
+        <span class="welcome__logo" aria-hidden="true">💞</span>
+        <h1 class="welcome__title">Sweet Nest</h1>
+        <p class="welcome__sub">A tiny place just for the two of you.</p>
+      </header>
+
+      ${installCard()}
+
+      <section class="card" ${hashCode ? 'hidden' : ''} id="create-card">
+        <h2>Start our nest</h2>
+        <p class="card__hint">You’ll be 🍯 Honey and get a secret code to send to your love. You can change names later.</p>
+        <button class="btn btn--primary btn--block" type="button" id="create">Create our nest</button>
+      </section>
+
+      <section class="card">
+        <h2>Join with a code</h2>
+        <form id="join-form" class="stack">
+          <label class="field">
+            <span class="field__label">Our secret code</span>
+            <input class="input input--code" name="code" required autocomplete="off" autocapitalize="characters"
+              placeholder="XXXX-XXXX" maxlength="9" value="${hashCode ? prettyCode(hashCode) : ''}">
+          </label>
+          <fieldset class="field fieldset">
+            <legend class="field__label">Who are you?</legend>
+            <div class="segmented">
+              <label><input type="radio" name="role" value="a"><span>🍯 Honey</span></label>
+              <label><input type="radio" name="role" value="b" checked><span>🍬 Sugar</span></label>
+            </div>
+          </fieldset>
+          <button class="btn btn--primary btn--block" type="submit">Join our nest</button>
+          <p class="card__hint">Got a new phone? Join again with the same code and pick who you were.</p>
+        </form>
+      </section>
+    </main>`;
+
+  bindInstall(app);
+
+  app.querySelector('#create')?.addEventListener('click', () => {
+    const code = newCode();
+    store.update((s) => { s.pair = { code, role: 'a' }; });
+    renderCreated(code);
+  });
+
+  app.querySelector('#join-form').addEventListener('submit', (e) => {
+    e.preventDefault();
+    const fd = new FormData(e.target);
+    const code = cleanCode(fd.get('code'));
+    if (code.length !== 8) {
+      toast('The code has 8 letters and numbers, like ABCD-2345');
+      return;
+    }
+    store.update((s) => { s.pair = { code, role: fd.get('role') }; });
+    history.replaceState(null, '', location.pathname + location.search + '#/home');
+    startApp();
+  });
+}
+
+function renderCreated(code) {
+  app.innerHTML = `
+    <main class="welcome">
+      <header class="welcome__hero">
+        <span class="welcome__logo" aria-hidden="true">🪺</span>
+        <h1 class="welcome__title">Our nest is ready</h1>
+        <p class="welcome__sub">Send this to your love so they can join.</p>
+      </header>
+      <section class="card">
+        <h2>Our secret code</h2>
+        <p class="code-display">${prettyCode(code)}</p>
+        <ol class="steps">
+          <li>They open the link you send.</li>
+          <li>They add Sweet Nest to their Home Screen.</li>
+          <li>They open it and join with this code.</li>
+        </ol>
+        <button class="btn btn--primary btn--block" type="button" id="share">💌 Send the invite</button>
+        <button class="btn btn--block" type="button" id="go">Go to our nest</button>
+      </section>
+    </main>`;
+  app.querySelector('#share').addEventListener('click', () => shareInvite(code));
+  app.querySelector('#go').addEventListener('click', () => {
+    history.replaceState(null, '', location.pathname + location.search + '#/home');
+    startApp();
+  });
+}
+
+function installCard() {
+  if (isStandalone()) return '';
+  const ios = isIOS();
+  return `
+    <section class="card" id="install-card">
+      <h2>📲 Put it on your Home Screen</h2>
+      <p class="card__hint">${
+        ios
+          ? 'In Safari tap the Share button, then “Add to Home Screen”. Open Sweet Nest from there.'
+          : 'Install it so it opens like a real app: tap the button below, or open your browser menu and choose “Install app” or “Add to Home screen”.'
+      }</p>
+      ${ios ? '' : '<button class="btn btn--block" type="button" id="install" hidden>Install Sweet Nest</button>'}
+    </section>`;
+}
+
+function bindInstall(root) {
+  const btn = root.querySelector('#install');
+  if (!btn) return;
+  const show = () => { if (deferredInstall) btn.hidden = false; };
+  show();
+  window.addEventListener('beforeinstallprompt', show);
+  btn.addEventListener('click', async () => {
+    if (!deferredInstall) return;
+    deferredInstall.prompt();
+    await deferredInstall.userChoice.catch(() => {});
+    deferredInstall = null;
+    btn.hidden = true;
+  });
+}
+
+/* ---------------- app shell ---------------- */
+
+const TABS = [
+  ['home', '🏠', 'Home'],
+  ['chat', '💬', 'Chat'],
+  ['where', '📍', 'Where'],
+  ['games', '🎮', 'Games'],
+  ['settings', '⚙️', 'Us'],
+];
+
+let started = false;
+
+function startApp() {
+  app.innerHTML = `
+    <div class="shell">
+      <header class="topbar">
+        <h1 class="topbar__title" id="title">Sweet Nest</h1>
+        <span class="pill" id="status" role="status"></span>
+      </header>
+      <main class="view" id="view"></main>
+      <nav class="tabbar" aria-label="Main">
+        ${TABS.map(
+          ([id, icon, label]) =>
+            `<a href="#/${id}" data-route="${id}"><span class="tabbar__icon" aria-hidden="true">${icon}</span><span>${label}</span>${
+              id === 'chat' ? '<span class="badge" id="unread" hidden></span>' : ''
+            }</a>`
+        ).join('')}
+      </nav>
+    </div>`;
+
+  if (!started) {
+    started = true;
+    chat.init(appApi);
+    where.init(appApi);
+    games.init(appApi);
+    link.on('_open', () => link.send({ t: 'people', people: store.get().people }));
+    link.on('people', (d) => {
+      if (d.people && (d.people.ts || 0) > (store.get().people.ts || 0)) {
+        store.update((s) => { s.people = d.people; });
+        refreshTitle();
+        if (current.route === 'home' || current.route === 'settings') render();
+      }
+    });
+    link.onStatus(renderStatus);
+    store.subscribe(renderUnread);
+    window.addEventListener('hashchange', render);
+    link.start();
+  }
+  renderStatus(link.getStatus());
+  renderUnread();
+  render();
+}
+
+const appApi = {
+  route: () => current.route,
+  go: (hash) => { location.hash = hash; },
+  rerender: () => render(),
+};
+
+function parseHash() {
+  const [route = 'home', arg = ''] = location.hash.replace(/^#\/?/, '').split('/');
+  return { route: TABS.some((t) => t[0] === route) ? route : 'home', arg };
+}
+
+function render() {
+  if (!store.get().pair) return;
+  const view = document.getElementById('view');
+  if (!view) return;
+  const { route, arg } = parseHash();
+  current.cleanup?.();
+  current = { route, arg, cleanup: null };
+  view.className = 'view';
+  view.innerHTML = '';
+  view.scrollTop = 0;
+  document.querySelectorAll('.tabbar a').forEach((a) => {
+    if (a.dataset.route === route) a.setAttribute('aria-current', 'page');
+    else a.removeAttribute('aria-current');
+  });
+  const screens = { home: renderHome, chat: chat.render, where: where.render, games: games.render, settings: renderSettings };
+  const cleanup = screens[route](view, arg);
+  current.cleanup = typeof cleanup === 'function' ? cleanup : null;
+  refreshTitle();
+}
+
+function refreshTitle() {
+  const t = document.getElementById('title');
+  if (!t) return;
+  const them = store.nameOf(store.them());
+  const titles = { home: 'Sweet Nest', chat: `${store.emojiOf(store.them())} ${them}`, where: 'Where are you?', games: 'Play together', settings: 'Us two' };
+  t.textContent = titles[current.route] || 'Sweet Nest';
+  document.title = `Sweet Nest · ${t.textContent}`;
+}
+
+function renderStatus(s) {
+  const el = document.getElementById('status');
+  if (!el) return;
+  const them = store.nameOf(store.them());
+  const map = {
+    online: ['pill--online', 'Together now'],
+    offline: ['pill--away', `${them} is away`],
+    connecting: ['pill--wait', 'Connecting…'],
+    taken: ['pill--wait', 'Open somewhere else'],
+    broken: ['pill--wait', 'No internet?'],
+  };
+  const [cls, label] = map[s] || map.connecting;
+  el.className = 'pill ' + cls;
+  el.textContent = label;
+  if (current.route === 'home') {
+    const heart = document.querySelector('.couple__heart');
+    heart?.classList.toggle('couple__heart--away', s !== 'online');
+    const seen = document.getElementById('seen');
+    if (seen) seen.textContent = seenText();
+  }
+}
+
+function renderUnread() {
+  const b = document.getElementById('unread');
+  if (!b) return;
+  const n = store.get().unread;
+  b.hidden = !n;
+  b.textContent = n > 9 ? '9+' : String(n);
+}
+
+function seenText() {
+  const them = store.nameOf(store.them());
+  if (link.isOnline()) return `${them} is here with you right now 💞`;
+  const last = store.get().lastSeen;
+  return last ? `${them} was last here ${ago(last)}.` : `Waiting for ${them} to open Sweet Nest.`;
+}
+
+/* ---------------- home ---------------- */
+
+const BUZZES = [
+  ['love', '💗', 'Thinking of you'],
+  ['kiss', '😘', 'Kiss'],
+  ['hug', '🤗', 'Hug'],
+  ['miss', '🥺', 'Miss you'],
+];
+
+function personButton(role, tag) {
+  return `
+    <button class="person" type="button" data-edit aria-label="Edit names">
+      <span class="avatar avatar--${role}" aria-hidden="true">${esc(store.emojiOf(role))}</span>
+      <span class="person__name">${esc(store.nameOf(role))}</span>
+      <span class="person__tag">${tag}</span>
+    </button>`;
+}
+
+function renderHome(view) {
+  const me = store.me();
+  const them = store.them();
+  const unread = store.get().unread;
+  view.innerHTML = `
+    <section class="card couple" aria-label="Us">
+      ${personButton(me, 'You')}
+      <span class="couple__heart ${link.isOnline() ? '' : 'couple__heart--away'}" aria-hidden="true">💞</span>
+      ${personButton(them, 'Your love')}
+    </section>
+    <p class="card__hint center" id="seen">${esc(seenText())}</p>
+
+    <section class="actions" aria-label="What to do">
+      <a class="action" href="#/chat">
+        <span class="action__icon" aria-hidden="true">💬</span>
+        <span class="action__title">Chat</span>
+        <span class="action__sub">${unread ? `${unread} new` : 'Say something sweet'}</span>
+      </a>
+      <a class="action" href="#/where">
+        <span class="action__icon" aria-hidden="true">📍</span>
+        <span class="action__title">Where are you?</span>
+        <span class="action__sub">See ${esc(store.nameOf(them))} on the map</span>
+      </a>
+      <a class="action action--wide" href="#/games">
+        <span class="action__icon" aria-hidden="true">🎮</span>
+        <span class="action__title">Play together</span>
+        <span class="action__sub">Tic-Tac-Toe, Connect Four, drawing, quizzes and more</span>
+      </a>
+    </section>
+
+    <section class="card">
+      <h2>Send a little something</h2>
+      <div class="buzz-row">
+        ${BUZZES.map(
+          ([k, e, l]) => `<button class="buzz" type="button" data-buzz="${k}"><span class="buzz__emoji" aria-hidden="true">${e}</span>${l}</button>`
+        ).join('')}
+      </div>
+    </section>
+    ${installCard()}`;
+
+  view.querySelectorAll('[data-edit]').forEach((b) => b.addEventListener('click', () => appApi.go('#/settings')));
+  view.querySelectorAll('[data-buzz]').forEach((b) =>
+    b.addEventListener('click', () => chat.sendBuzz(b.dataset.buzz))
+  );
+  bindInstall(view);
+}
+
+/* ---------------- settings ---------------- */
+
+function nameEditor(role, label) {
+  const p = store.person(role);
+  return `
+    <fieldset class="field fieldset" data-role="${role}">
+      <legend class="field__label">${label}</legend>
+      <input class="input" name="name-${role}" value="${esc(p.name)}" maxlength="24" required aria-label="${label} name">
+      <div class="emoji-picker" role="group" aria-label="${label} emoji">
+        ${EMOJIS.map(
+          (e) => `<button type="button" data-emoji="${e}" aria-pressed="${e === p.emoji}">${e}</button>`
+        ).join('')}
+      </div>
+    </fieldset>`;
+}
+
+function renderSettings(view) {
+  const s = store.get();
+  const me = store.me();
+  const them = store.them();
+  const picked = { a: s.people.a.emoji, b: s.people.b.emoji };
+
+  view.innerHTML = `
+    <form class="card" id="names">
+      <h2>Our sweet names</h2>
+      <p class="card__hint">Either of you can change both names. It updates on both phones.</p>
+      ${nameEditor(me, 'You')}
+      ${nameEditor(them, 'Your love')}
+      <button class="btn btn--primary btn--block" type="submit">Save names</button>
+    </form>
+
+    <section class="card">
+      <h2>Location</h2>
+      <label class="toggle">
+        <span>Let ${esc(store.nameOf(them))} see where I am without asking me each time</span>
+        <input type="checkbox" id="auto" ${s.autoShare ? 'checked' : ''}>
+      </label>
+      <p class="card__hint">Your location is only sent when ${esc(store.nameOf(them))} taps “Where are you?” and Sweet Nest is open on your phone.</p>
+    </section>
+
+    <section class="card">
+      <h2>Sounds</h2>
+      <label class="toggle">
+        <span>Play a little chime for new messages</span>
+        <input type="checkbox" id="sound" ${s.sound ? 'checked' : ''}>
+      </label>
+    </section>
+
+    <section class="card">
+      <h2>Our nest</h2>
+      <p class="code-display">${prettyCode(s.pair.code)}</p>
+      <p class="card__hint">You are ${esc(store.emojiOf(me))} ${esc(store.nameOf(me))} on this phone. Keep this code secret: it’s how your two phones find each other.</p>
+      <button class="btn btn--block" type="button" id="invite">💌 Send the invite again</button>
+    </section>
+
+    <section class="card">
+      <h2>Careful</h2>
+      <div class="btn-row">
+        <button class="btn btn--danger" type="button" id="clear">Clear chat on this phone</button>
+        <button class="btn btn--danger" type="button" id="leave">Leave this nest</button>
+      </div>
+    </section>`;
+
+  const form = view.querySelector('#names');
+  form.querySelectorAll('.emoji-picker').forEach((picker) => {
+    const role = picker.closest('[data-role]').dataset.role;
+    picker.addEventListener('click', (e) => {
+      const b = e.target.closest('[data-emoji]');
+      if (!b) return;
+      picked[role] = b.dataset.emoji;
+      picker.querySelectorAll('button').forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
+    });
+  });
+  form.addEventListener('submit', (e) => {
+    e.preventDefault();
+    const fd = new FormData(form);
+    const people = {
+      a: { name: String(fd.get('name-a')).trim() || 'Honey', emoji: picked.a },
+      b: { name: String(fd.get('name-b')).trim() || 'Sugar', emoji: picked.b },
+      ts: Date.now(),
+    };
+    store.update((st) => { st.people = people; });
+    link.send({ t: 'people', people });
+    toast(link.isOnline() ? 'Names saved on both phones 💕' : 'Names saved — they’ll update when you’re both here');
+    refreshTitle();
+  });
+
+  view.querySelector('#auto').addEventListener('change', (e) => store.update((st) => { st.autoShare = e.target.checked; }));
+  view.querySelector('#sound').addEventListener('change', (e) => store.update((st) => { st.sound = e.target.checked; }));
+  view.querySelector('#invite').addEventListener('click', () => shareInvite(s.pair.code));
+
+  view.querySelector('#clear').addEventListener('click', async () => {
+    const ok = await ask({
+      title: 'Clear chat?',
+      text: 'This removes the messages from this phone only. It can’t be undone.',
+      actions: [{ label: 'Clear chat', value: true, style: 'danger' }, { label: 'Keep it', value: false }],
+    });
+    if (ok) {
+      store.update((st) => { st.messages = []; st.unread = 0; });
+      toast('Chat cleared on this phone');
+    }
+  });
+
+  view.querySelector('#leave').addEventListener('click', async () => {
+    const ok = await ask({
+      title: 'Leave this nest?',
+      text: 'This phone will forget the code, names and chat. You can join again with the same code.',
+      actions: [{ label: 'Leave', value: true, style: 'danger' }, { label: 'Stay', value: false }],
+    });
+    if (ok) {
+      link.stop();
+      store.reset();
+      location.hash = '';
+      location.reload();
+    }
+  });
+}
+
+boot();

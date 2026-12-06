@@ -1,0 +1,82 @@
+/* Sweet Nest theme — the one place for colours, spacing, type and radii. */
+:root {
+  color-scheme: light dark;
+
+  /* colour */
+  --c-bg: #fff5f8;
+  --c-bg-accent: #ffe3ec;
+  --c-surface: #ffffff;
+  --c-surface-2: #fff0f5;
+  --c-border: #f4d0dd;
+  --c-text: #3a1b29;
+  --c-muted: #7f5867;
+  --c-primary: #c72c66;
+  --c-primary-hover: #a92054;
+  --c-on-primary: #ffffff;
+  --c-primary-soft: #ffd9e6;
+  --c-a: #e8901c;
+  --c-a-soft: #fff0d6;
+  --c-b: #8f4ff0;
+  --c-b-soft: #efe4ff;
+  --c-ok: #1b8a57;
+  --c-warn: #b46b00;
+  --c-danger: #c62828;
+  --c-overlay: rgba(58, 27, 41, 0.45);
+  --c-paper: #ffffff;
+  --shadow: 0 6px 20px rgba(199, 44, 102, 0.12);
+
+  /* spacing — base 4 */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 24px;
+  --space-6: 32px;
+  --space-7: 48px;
+
+  /* radii */
+  --radius-s: 10px;
+  --radius-m: 16px;
+  --radius-l: 24px;
+  --radius-pill: 999px;
+
+  /* type */
+  --font: ui-rounded, "SF Pro Rounded", "Nunito", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --fs-xs: 0.75rem;
+  --fs-s: 0.875rem;
+  --fs-m: 1rem;
+  --fs-l: 1.25rem;
+  --fs-xl: 1.5rem;
+  --fs-xxl: 2rem;
+  --fs-emoji: 2.5rem;
+
+  /* sizes */
+  --tap: 44px;
+  --avatar: 64px;
+  --content-max: 560px;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --c-bg: #1b1016;
+    --c-bg-accent: #2a1520;
+    --c-surface: #26161e;
+    --c-surface-2: #301c26;
+    --c-border: #4a2e3b;
+    --c-text: #fbe9f0;
+    --c-muted: #c99cae;
+    --c-primary: #ff6f9f;
+    --c-primary-hover: #ff8db3;
+    --c-on-primary: #2a0b18;
+    --c-primary-soft: #4d2234;
+    --c-a: #ffb54d;
+    --c-a-soft: #3d2a12;
+    --c-b: #b68cff;
+    --c-b-soft: #2f2148;
+    --c-ok: #4fd18f;
+    --c-warn: #ffb54d;
+    --c-danger: #ff7a7a;
+    --c-overlay: rgba(0, 0, 0, 0.6);
+    --shadow: 0 6px 20px rgba(0, 0, 0, 0.35);
+  }
+}

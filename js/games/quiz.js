@@ -1,0 +1,98 @@
+import { QUIZ_QUESTIONS } from './decks.js';
+import { pick, scoreline } from './shared.js';
+
+const fresh = () => ({ phase: 'ask', asker: 'a', q: '', ans: '', guess: '', score: { a: 0, b: 0 } });
+
+export default {
+  id: 'quiz',
+  title: 'How Well Do You Know Me?',
+  emoji: '💭',
+  blurb: 'Guess each other’s answers',
+  render(el, ctx) {
+    const s = ctx.get() || fresh();
+    const me = ctx.me();
+    const esc = ctx.esc;
+    const asker = s.asker;
+    const guesser = asker === 'a' ? 'b' : 'a';
+    const askerName = esc(ctx.name(asker));
+    const guesserName = esc(ctx.name(guesser));
+    let body = '';
+
+    if (s.phase === 'ask') {
+      if (asker === me) {
+        const q = QUIZ_QUESTIONS[pick(QUIZ_QUESTIONS)];
+        body = `
+          <p class="game-status">Ask ${guesserName} about you</p>
+          <form class="stack" id="ask-form">
+            <label class="field">
+              <span class="field__label">Question</span>
+              <input class="input" name="q" value="${esc(q)}" maxlength="140" required>
+            </label>
+            <button class="btn btn--ghost" type="button" id="reroll">🎲 Another question</button>
+            <label class="field">
+              <span class="field__label">Your secret answer</span>
+              <input class="input" name="ans" maxlength="140" required autocomplete="off" placeholder="Only you see this for now">
+            </label>
+            <button class="btn btn--primary btn--block" type="submit">Ask ${guesserName}</button>
+          </form>`;
+      } else {
+        body = `<p class="prompt-card">${esc(ctx.emoji(asker))} ${askerName} is picking a question about themselves…</p>`;
+      }
+    } else if (s.phase === 'guess') {
+      if (guesser === me) {
+        body = `
+          <p class="game-status">${askerName} asks:</p>
+          <p class="prompt-card">${esc(s.q)}</p>
+          <form class="stack" id="guess-form">
+            <label class="field">
+              <span class="field__label">Your guess</span>
+              <input class="input" name="guess" maxlength="140" required autocomplete="off">
+            </label>
+            <button class="btn btn--primary btn--block" type="submit">Lock in my guess</button>
+          </form>`;
+      } else {
+        body = `<p class="game-status">Waiting for ${guesserName} to guess…</p><p class="prompt-card">${esc(s.q)}</p>`;
+      }
+    } else {
+      body = `
+        <p class="prompt-card">${esc(s.q)}</p>
+        <div class="reveal">
+          <div><p class="label">${askerName}’s answer</p><p>${esc(s.ans)}</p></div>
+          <div><p class="label">${guesserName}’s guess</p><p>${esc(s.guess)}</p></div>
+        </div>
+        ${
+          asker === me
+            ? `<p class="game-status">Did ${guesserName} get it?</p>
+               <div class="btn-row">
+                 <button class="btn btn--primary" type="button" data-right="1">🎉 Yes!</button>
+                 <button class="btn" type="button" data-right="0">😅 Not quite</button>
+               </div>`
+            : `<p class="game-status">Waiting for ${askerName} to judge… 🤞</p>`
+        }`;
+    }
+
+    el.innerHTML = `${scoreline(ctx, s.score)}${body}`;
+
+    const askForm = el.querySelector('#ask-form');
+    if (askForm) {
+      el.querySelector('#reroll').addEventListener('click', () => {
+        askForm.q.value = QUIZ_QUESTIONS[pick(QUIZ_QUESTIONS, QUIZ_QUESTIONS.indexOf(askForm.q.value))];
+      });
+      askForm.addEventListener('submit', (e) => {
+        e.preventDefault();
+        ctx.set({ ...s, phase: 'guess', q: askForm.q.value.trim(), ans: askForm.ans.value.trim(), guess: '' });
+      });
+    }
+    el.querySelector('#guess-form')?.addEventListener('submit', (e) => {
+      e.preventDefault();
+      ctx.set({ ...s, phase: 'reveal', guess: e.target.guess.value.trim() });
+    });
+    el.querySelectorAll('[data-right]').forEach((b) =>
+      b.addEventListener('click', () => {
+        const score = { ...s.score };
+        if (b.dataset.right === '1') score[guesser] = (score[guesser] || 0) + 1;
+        ctx.set({ phase: 'ask', asker: guesser, q: '', ans: '', guess: '', score });
+      })
+    );
+  },
+};

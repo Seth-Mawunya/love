@@ -107,7 +107,7 @@ export function onPresence(fn) {
 }
 
 // Things worth delivering later. Live-only things (typing, the touch heart, live drawing) are skipped.
-const MAILABLE = new Set(['chat', 'ack', 'react', 'game', 'mood', 'special', 'daily', 'people', 'loc-req', 'loc', 'loc-no']);
+const MAILABLE = new Set(['chat', 'ack', 'react', 'game', 'mood', 'special', 'daily', 'people', 'loc-req', 'loc', 'loc-no', 'letter', 'letter-open', 'bucket']);
 
 // Straight to the other phone when you're both in the app; otherwise into the mailbox if it can wait.
 export function send(msg) {

@@ -4,6 +4,7 @@ import * as link from './link.js';
 import * as push from './push.js';
 import { esc, toast, vibrate } from './ui.js';
 import { DAILY_QUESTIONS } from './games/decks.js';
+import * as chat from './chat.js';
 
 export const MOODS = ['😊', '🥰', '😴', '🥳', '😢', '😤', '🤒', '🤔', '😋', '🙈'];
 const DAY_MS = 86400000;
@@ -29,6 +30,56 @@ const fromKey = (k) => {
   return new Date(y, m - 1, d);
 };
 const daysBetween = (a, b) => Math.round((fromKey(dayKey(b)) - fromKey(dayKey(a))) / DAY_MS);
+
+/* ---------- good morning / good night ---------- */
+const RITUALS = ['morning', 'night'];
+
+function markRitual(role, ts = Date.now()) {
+  const day = dayKey(new Date(ts));
+  if (store.get().rituals[day]?.[role]) return;
+  store.update((s) => {
+    s.rituals[day] = { ...(s.rituals[day] || {}), [role]: true };
+    const keys = Object.keys(s.rituals).sort();
+    keys.slice(0, Math.max(0, keys.length - 400)).forEach((k) => delete s.rituals[k]);
+  });
+}
+
+// Days in a row when you both said good morning or good night.
+export function ritualStreak() {
+  const r = store.get().rituals;
+  const both = (d) => r[dayKey(d)]?.a && r[dayKey(d)]?.b;
+  let d = new Date();
+  if (!both(d)) d = new Date(Date.now() - DAY_MS);
+  let n = 0;
+  while (both(d)) {
+    n++;
+    d = new Date(d.getTime() - DAY_MS);
+  }
+  return n;
+}
+
+function ritualHtml() {
+  const today = store.get().rituals[dayKey()] || {};
+  const me = store.me();
+  const name = esc(store.nameOf(store.them()));
+  const n = ritualStreak();
+  const hour = new Date().getHours();
+  const fire = n ? `🔥 ${n}-day streak` : '';
+  let hint;
+  if (today[me] && today[store.them()]) hint = `${fire || '🔥 1-day streak'} — you both said it today 💞`;
+  else if (today[me]) hint = `Waiting for ${name}… ${fire ? `(${fire})` : ''}`;
+  else if (today[store.them()]) hint = `${name} already said it today — say it back! ${fire ? `(${fire})` : ''}`;
+  else hint = n ? `Say it today to keep your ${fire} going` : 'Say it every day. When you both do, your streak grows 🔥';
+  return `
+    <section class="card">
+      <h2>☀️ Morning &amp; night 🌙</h2>
+      <div class="btn-row">
+        <button class="btn ${hour < 12 ? 'btn--primary' : ''}" type="button" data-ritual="morning">☀️ Good morning</button>
+        <button class="btn ${hour >= 17 ? 'btn--primary' : ''}" type="button" data-ritual="night">🌙 Good night</button>
+      </div>
+      <p class="card__hint">${hint}</p>
+    </section>`;
+}
 
 export function streak() {
   const days = new Set(store.get().together);
@@ -60,6 +111,18 @@ export function todaysQuestion() {
 /* ---------- sync ---------- */
 export function init(appApi) {
   api = appApi;
+
+  // Their good morning / good night counts toward the streak, however it arrives.
+  link.on('chat', (d) => {
+    let changed = false;
+    (d.msgs || []).forEach((m) => {
+      if (m?.kind === 'buzz' && RITUALS.includes(m.text) && !store.get().rituals[dayKey(new Date(+m.ts || Date.now()))]?.[store.them()]) {
+        markRitual(store.them(), +m.ts || Date.now());
+        changed = true;
+      }
+    });
+    if (changed && api?.route() === 'home') api.rerender();
+  });
 
   link.on('_open', () => {
     markTogether();
@@ -210,10 +273,18 @@ function touchHtml() {
 }
 
 export function homeCards() {
-  return { top: statsHtml(), bottom: `${touchHtml()}${dailyHtml()}${moodHtml()}` };
+  return { top: statsHtml(), bottom: `${ritualHtml()}${touchHtml()}${dailyHtml()}${moodHtml()}` };
 }
 
 export function bindHome(view) {
+  view.querySelectorAll('[data-ritual]').forEach((b) =>
+    b.addEventListener('click', () => {
+      chat.sendBuzz(b.dataset.ritual);
+      markRitual(store.me());
+      api.rerender();
+    })
+  );
+
   view.querySelectorAll('[data-mood]').forEach((b) =>
     b.addEventListener('click', () => {
       setMood(b.dataset.mood);

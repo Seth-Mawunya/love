@@ -33,6 +33,9 @@ const DEFAULTS = {
   special: { since: '', label: '', date: '', ts: 0 },
   together: [], // days ('YYYY-MM-DD') when both of you were in the app
   daily: {}, // 'YYYY-MM-DD' -> { a: answer, b: answer }
+  rituals: {}, // 'YYYY-MM-DD' -> { a: true, b: true } when each said good morning or good night
+  letters: [], // "Open when…" letters { id, from, title, text, unlockAt, ts, openedAt, del }
+  bucket: [], // bucket list { id, text, by, done, doneAt, ts, del }
 };
 
 const clone = (o) => JSON.parse(JSON.stringify(o));

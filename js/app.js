@@ -9,6 +9,7 @@ import * as games from './games/index.js';
 import * as push from './push.js';
 import * as update from './update.js';
 import * as love from './love.js';
+import * as together from './together.js';
 
 const THEME_KEY = 'sweetnest.theme';
 const THEMES = [['pink', 'Pink', '#c72c66'], ['lavender', 'Lavender', '#7046cf'], ['ocean', 'Ocean', '#1a6fa3'], ['sunset', 'Sunset', '#c24a17'], ['mint', 'Mint', '#187a5c']];
@@ -336,6 +337,7 @@ function bindInstall(root) {
 const TABS = [
   ['home', '🏠', 'Home'],
   ['chat', '💬', 'Chat'],
+  ['love', '💌', 'Love'],
   ['where', '📍', 'Where'],
   ['games', '🎮', 'Games'],
   ['settings', '⚙️', 'Us'],
@@ -368,6 +370,7 @@ function startApp() {
     chat.init(appApi);
     where.init(appApi);
     games.init(appApi);
+    together.init(appApi);
     link.on('_open', () => {
       store.markMet();
       link.send({ t: 'people', people: store.get().people });
@@ -435,7 +438,7 @@ function render() {
     if (a.dataset.route === route) a.setAttribute('aria-current', 'page');
     else a.removeAttribute('aria-current');
   });
-  const screens = { home: renderHome, chat: chat.render, where: where.render, games: games.render, settings: renderSettings };
+  const screens = { home: renderHome, chat: chat.render, where: where.render, love: together.render, games: games.render, settings: renderSettings };
   const cleanup = screens[route](view, arg);
   current.cleanup = typeof cleanup === 'function' ? cleanup : null;
   refreshTitle();
@@ -445,7 +448,7 @@ function refreshTitle() {
   const t = document.getElementById('title');
   if (!t) return;
   const them = store.nameOf(store.them());
-  const titles = { home: 'Sweet Nest', chat: `${store.emojiOf(store.them())} ${them}`, where: 'Where are you?', games: 'Play together', settings: 'Us two' };
+  const titles = { home: 'Sweet Nest', chat: `${store.emojiOf(store.them())} ${them}`, where: 'Where are you?', love: 'Love notes 💌', games: 'Play together', settings: 'Us two' };
   t.textContent = titles[current.route] || 'Sweet Nest';
   document.title = `Sweet Nest · ${t.textContent}`;
 }
@@ -531,10 +534,15 @@ function renderHome(view) {
         <span class="action__title">Where are you?</span>
         <span class="action__sub">See ${esc(store.nameOf(them))} on the map</span>
       </a>
-      <a class="action action--wide" href="#/games">
+      <a class="action" href="#/love">
+        <span class="action__icon" aria-hidden="true">💌</span>
+        <span class="action__title">Love notes</span>
+        <span class="action__sub">Letters, bucket list, date ideas</span>
+      </a>
+      <a class="action" href="#/games">
         <span class="action__icon" aria-hidden="true">🎮</span>
         <span class="action__title">Play together</span>
-        <span class="action__sub">Eight games: Memory, Rock Paper Scissors, drawing, quizzes and more</span>
+        <span class="action__sub">Eight games to play</span>
       </a>
     </section>
 

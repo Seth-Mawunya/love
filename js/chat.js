@@ -9,6 +9,8 @@ const BUZZ_TEXT = {
   kiss: ['😘', 'sent you a kiss', 'You sent a kiss'],
   hug: ['🤗', 'sent you a big hug', 'You sent a big hug'],
   miss: ['🥺', 'misses you', 'You said you miss them'],
+  morning: ['☀️', 'says good morning', 'You said good morning'],
+  night: ['🌙', 'says good night, sweet dreams', 'You said good night'],
 };
 const KINDS = ['text', 'buzz', 'photo', 'voice'];
 const REACT = '❤️';

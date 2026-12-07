@@ -164,13 +164,17 @@ function renderWelcome({ adding = false } = {}) {
               placeholder="XXXX-XXXX" maxlength="9" value="${hashCode ? prettyCode(hashCode) : ''}">
           </label>
           ${navigator.clipboard?.readText ? '<button class="btn btn--block" type="button" id="paste-code">📋 Paste code</button>' : ''}
-          <fieldset class="field fieldset">
-            <legend class="field__label">Who are you?</legend>
-            <div class="segmented">
-              <label><input type="radio" name="role" value="a"><span>🍯 Honey</span></label>
-              <label><input type="radio" name="role" value="b" checked><span>🍬 Sugar</span></label>
-            </div>
-          </fieldset>
+          <details class="more">
+            <summary>Joining again on a new phone?</summary>
+            <fieldset class="field fieldset">
+              <legend class="field__label">Who were you?</legend>
+              <div class="segmented">
+                <label><input type="radio" name="role" value="a"><span>🍯 Honey</span></label>
+                <label><input type="radio" name="role" value="b" checked><span>🍬 Sugar</span></label>
+              </div>
+              <p class="card__hint">If you pick the wrong one, Sweet Nest fixes it as soon as you’re both in the app.</p>
+            </fieldset>
+          </details>
           <button class="btn btn--primary btn--block" type="submit">Join our nest</button>
           <p class="card__hint">${standalone ? 'Got an invite link or already set up a nest in your browser? Type that code here.' : 'Got a new phone? Join again with the same code and pick who you were.'}</p>
         </form>
@@ -222,7 +226,7 @@ function renderWelcome({ adding = false } = {}) {
 
   app.querySelector('#create')?.addEventListener('click', () => {
     const code = newCode();
-    store.update((s) => { s.pair = { code, role: 'a' }; s.createdAt = Date.now(); });
+    store.update((s) => { s.pair = { code, role: 'a', made: true }; s.createdAt = Date.now(); });
     renderCreated(code);
   });
 
@@ -363,7 +367,16 @@ function startApp() {
     chat.init(appApi);
     where.init(appApi);
     games.init(appApi);
-    link.on('_open', () => link.send({ t: 'people', people: store.get().people }));
+    link.on('_open', () => {
+      store.markMet();
+      link.send({ t: 'people', people: store.get().people });
+    });
+    // Joined in a seat that was already taken (both picked Honey, say): move to the free one.
+    link.on('_seat', () => {
+      store.takeOtherSeat();
+      sessionStorage.setItem('sweetnest.seatMoved', '1');
+      location.reload();
+    });
     link.on('people', (d) => {
       if (d.people && (d.people.ts || 0) > (store.get().people.ts || 0)) {
         store.update((s) => { s.people = d.people; });
@@ -377,6 +390,12 @@ function startApp() {
     link.start();
   }
   renderStatus(link.getPresence());
+  if (sessionStorage.getItem('sweetnest.seatMoved')) {
+    sessionStorage.removeItem('sweetnest.seatMoved');
+    const mine = store.me() === 'a' ? '🍯 Honey' : '🍬 Sugar';
+    const theirs = store.me() === 'a' ? '🍬 Sugar' : '🍯 Honey';
+    toast(`Your love was already ${theirs}, so you’re ${mine} in this nest 💕`, { ms: 6000 });
+  }
   renderUnread();
   render();
 }
@@ -439,6 +458,7 @@ function renderStatus(p) {
     together: ['pill--online', 'Together now'],
     away: ['pill--away', `${them} is away`],
     offline: ['pill--away', 'You’re offline'],
+    taken: ['pill--away', 'In use on another phone'],
   };
   const [cls, label] = map[p] || ['pill--quiet', '…'];
   el.className = 'pill ' + cls;

@@ -42,6 +42,9 @@ let dialFails = 0;
 let nextDialAt = 0;
 let timer = null;
 let status = 'connecting'; // connecting | online | offline | taken | nonet | broken
+let probing = false;
+let lastProbeAt = 0;
+const PROBE_EVERY_MS = 15000;
 
 export function on(type, fn) {
   (handlers[type] ||= []).push(fn);
@@ -77,7 +80,7 @@ const AWAY_AFTER_MS = 8000;
 const STARTUP_MS = 6000;
 const loadedAt = Date.now();
 const presenceListeners = new Set();
-let presence = null; // null | together | away | offline
+let presence = null; // null | together | away | offline | taken
 let calmTimer = null;
 
 function showPresence(p) {
@@ -89,7 +92,7 @@ function showPresence(p) {
 function calm(s) {
   clearTimeout(calmTimer);
   if (s === 'online') return showPresence('together');
-  const want = s === 'nonet' ? 'offline' : 'away';
+  const want = s === 'nonet' ? 'offline' : s === 'taken' ? 'taken' : 'away';
   const wait = presence === 'together' ? AWAY_AFTER_MS : Math.max(0, STARTUP_MS - (Date.now() - loadedAt));
   calmTimer = setTimeout(() => showPresence(want), wait);
 }
@@ -158,7 +161,7 @@ function makePeer() {
     try { peer.destroy(); } catch { /* ignore */ }
   }
   const { mine, theirs } = ids();
-  if (!conn?.open) setStatus('connecting');
+  if (!conn?.open && status !== 'taken') setStatus('connecting');
   const p = new window.Peer(mine, { debug: 0, config: { iceServers: ICE_SERVERS } });
   peer = p;
 
@@ -172,7 +175,7 @@ function makePeer() {
   p.on('connection', (c) => {
     if (peer !== p) return;
     if (c.peer !== theirs) {
-      c.close();
+      answerVisitor(c);
       return;
     }
     adopt(c, store.them());
@@ -180,7 +183,7 @@ function makePeer() {
 
   p.on('disconnected', () => {
     if (peer !== p || p.destroyed) return;
-    if (!conn?.open) setStatus('connecting');
+    if (!conn?.open && status !== 'taken') setStatus('connecting');
   });
 
   p.on('error', (err) => {
@@ -197,11 +200,68 @@ function makePeer() {
       // only say "open somewhere else" if it keeps happening.
       takenSince ||= Date.now();
       holdUntil = Date.now() + 5000;
+      probeSeat();
       setStatus(Date.now() - takenSince > TAKEN_GRACE_MS ? 'taken' : 'connecting');
       return;
     }
     console.warn('link error', err.type);
   });
+}
+
+/* ---------- seat mix-ups ----------
+   My seat (Honey or Sugar) is taken. Ask whoever holds it who they are:
+   - nobody answers: it's a leftover of this phone from a moment ago; it clears by itself.
+   - it's this same phone (another tab): nothing to fix.
+   - otherwise whoever hasn't met their partner yet moves to the free seat. If both are new,
+     the person who created the nest keeps Honey. */
+function probeSeat() {
+  const now = Date.now();
+  if (probing || now - lastProbeAt < PROBE_EVERY_MS) return;
+  probing = true;
+  lastProbeAt = now;
+  const visitor = new window.Peer({ debug: 0, config: { iceServers: ICE_SERVERS } });
+  let done = false;
+  const finish = () => {
+    if (done) return;
+    done = true;
+    probing = false;
+    setTimeout(() => { try { visitor.destroy(); } catch { /* ignore */ } }, 1500);
+  };
+  setTimeout(finish, 10000);
+  visitor.on('error', finish);
+  visitor.on('open', () => {
+    const c = visitor.connect(ids().mine, { reliable: true, serialization: 'json' });
+    c.on('open', () => c.send({ t: 'who' }));
+    c.on('data', (d) => {
+      if (d?.t !== 'who-reply' || done) return;
+      decideSeat(d, c);
+      finish();
+    });
+  });
+}
+
+function decideSeat(holder, c) {
+  if (holder.device === store.deviceId()) return;
+  const s = store.get();
+  const iMayMove = store.isFresh() && !s.movedSeat;
+  const holderMayMove = holder.fresh && !holder.moved;
+  const iKeepHoney = s.pair.made && holderMayMove && !holder.made;
+  if (iMayMove && !iKeepHoney) emit('_seat', { move: true });
+  else if (holderMayMove) c.send({ t: 'take-other-seat' });
+  // Otherwise both seats really are in use (or someone is on two phones): status turns to "taken".
+}
+
+// Someone other than my love connected to my seat: answer "who is here?" and nothing else.
+function answerVisitor(c) {
+  c.on('data', (d) => {
+    const s = store.get();
+    if (d?.t === 'who') {
+      c.send({ t: 'who-reply', device: store.deviceId(), fresh: store.isFresh(), made: !!s.pair.made, moved: !!s.movedSeat });
+    } else if (d?.t === 'take-other-seat' && store.isFresh() && !s.movedSeat && !conn?.open) {
+      emit('_seat', { move: true });
+    }
+  });
+  setTimeout(() => { try { c.close(); } catch { /* ignore */ } }, 10000);
 }
 
 function tick() {

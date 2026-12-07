@@ -9,7 +9,9 @@ const dataKey = (id) => `${BASE}.n.${id}`;
 const MAX_MESSAGES = 600;
 
 const DEFAULTS = {
-  pair: null, // { code, role: 'a' | 'b' }
+  pair: null, // { code, role: 'a' | 'b', made: true if this phone created the nest }
+  met: false, // true once the two phones have connected at least once
+  movedSeat: false, // true once this phone has switched from Honey to Sugar (or back) to fix a mix-up
   people: {
     a: { name: 'Honey', emoji: '🍯' },
     b: { name: 'Sugar', emoji: '🍬' },
@@ -148,6 +150,48 @@ export function removeNest(id) {
   registry.list = registry.list.filter((n) => n.id !== id);
   if (registry.active === id) registry.active = registry.list[0]?.id || null;
   writeRegistry();
+}
+
+/* ---- seats ----
+   Each nest has two seats, Honey (a) and Sugar (b). If someone joins in a seat that's already taken,
+   the phone that hasn't met its partner yet moves to the free seat. */
+
+export const isFresh = () =>
+  !state.met && !state.lastSeen && !state.messages.some((m) => m.from === them());
+
+export function markMet() {
+  if (!state.met) update((s) => { s.met = true; });
+}
+
+// Move this nest to the other seat. Only for a nest that hasn't connected yet, so nothing shared is lost:
+// my waiting messages come along; names, moods and games start fresh and sync from my love.
+export function takeOtherSeat() {
+  const old = state.pair;
+  const role = old.role === 'a' ? 'b' : 'a';
+  const fresh = clone(DEFAULTS);
+  state = {
+    ...fresh,
+    pair: { code: old.code, role },
+    createdAt: state.createdAt,
+    autoShare: state.autoShare,
+    sound: state.sound,
+    special: state.special,
+    movedSeat: true,
+    messages: state.messages.map((m) => ({ ...m, from: role, react: undefined })),
+  };
+  removeNest(nestIdOf(old));
+  save();
+  return role;
+}
+
+const DEVICE_KEY = BASE + '.device';
+export function deviceId() {
+  let id = localStorage.getItem(DEVICE_KEY);
+  if (!id) {
+    id = uid();
+    try { localStorage.setItem(DEVICE_KEY, id); } catch { /* storage blocked */ }
+  }
+  return id;
 }
 
 /* ---- people ---- */

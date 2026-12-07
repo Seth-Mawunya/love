@@ -1,3 +1,4 @@
+import './wipe.js'; // must stay first: clears old nests before they're loaded
 import { showGuide } from './install-guide.js';
 import * as store from './store.js';
 import * as link from './link.js';

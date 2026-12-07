@@ -190,6 +190,18 @@ details.card.more[open] { gap: var(--space-3); }
   font-size: var(--fs-m);
 }
 .input:focus { outline: none; border-color: var(--c-primary); }
+/* iPhone gives date boxes a fixed minimum width that spills out of narrow cards. */
+.input[type="date"] {
+  -webkit-appearance: none;
+  appearance: none;
+  display: block;
+  min-width: 0;
+  max-width: 100%;
+  text-align: left;
+}
+.input[type="date"]::-webkit-date-and-time-value { text-align: left; margin: 0; }
+.input[type="date"]::-webkit-calendar-picker-indicator { margin: 0; }
+.field, .card, .card > * { min-width: 0; }
 .input--code { text-transform: uppercase; letter-spacing: 0.2em; font-weight: 800; text-align: center; font-size: var(--fs-l); }
 
 .segmented { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: var(--space-2); }
@@ -537,7 +549,7 @@ dialog.sheet::backdrop { background: var(--c-overlay); }
 .stats { flex-direction: row; justify-content: space-around; text-align: center; gap: var(--space-2); }
 .stat { display: flex; flex-direction: column; align-items: center; gap: 2px; flex: 1; min-width: 0; }
 .stat__num { font-size: var(--fs-xl); font-weight: 800; color: var(--c-primary); }
-.stat__label { font-size: var(--fs-xs); color: var(--c-muted); font-weight: 700; }
+.stat__label { font-size: var(--fs-xs); color: var(--c-muted); font-weight: 700; overflow-wrap: anywhere; }
 
 .mood-picker { display: grid; grid-template-columns: repeat(5, 1fr); gap: var(--space-2); }
 .mood-picker button {

@@ -57,9 +57,9 @@ const prettyCode = (c) => c.slice(0, 4) + '-' + c.slice(4);
 function inviteText(code) {
   return (
     `💕 Join me on Sweet Nest!\n\n` +
-    `1. Open ${SITE}#join=${code}\n` +
-    `2. Add it to your Home Screen (Share → Add to Home Screen)\n` +
-    `3. Open Sweet Nest from your Home Screen (not from this link) and join with our code: ${prettyCode(code)}`
+    `Our code: ${prettyCode(code)}\n\n` +
+    `Already have Sweet Nest on your Home Screen? Copy the code, open the app and tap “Paste code”.\n\n` +
+    `Not yet? Open ${SITE}#join=${code} and follow the steps.`
   );
 }
 
@@ -110,8 +110,8 @@ function homeScreenSteps() {
 function codeToCarry(code, roleLabel) {
   return `
     <p class="code-display">${prettyCode(code)}</p>
-    <p class="card__hint center">In the app, tap <strong>Join with a code</strong>, type this code${roleLabel ? ` and pick <strong>${roleLabel}</strong>` : ''}.</p>
-    <button class="btn btn--block" type="button" data-copy-code="${code}">Copy code</button>`;
+    <button class="btn btn--primary btn--block" type="button" data-copy-code="${code}">📋 Copy code</button>
+    <p class="card__hint center">Then open the app, tap <strong>Paste code</strong>${roleLabel ? ` and pick <strong>${roleLabel}</strong>` : ''}.</p>`;
 }
 
 function browserWarning(code, role) {
@@ -161,6 +161,7 @@ function renderWelcome({ adding = false } = {}) {
             <input class="input input--code" name="code" required autocomplete="off" autocapitalize="characters"
               placeholder="XXXX-XXXX" maxlength="9" value="${hashCode ? prettyCode(hashCode) : ''}">
           </label>
+          ${navigator.clipboard?.readText ? '<button class="btn btn--block" type="button" id="paste-code">📋 Paste code</button>' : ''}
           <fieldset class="field fieldset">
             <legend class="field__label">Who are you?</legend>
             <div class="segmented">
@@ -181,12 +182,25 @@ function renderWelcome({ adding = false } = {}) {
         <p class="welcome__sub">${adding ? 'Start a new nest or join one with a code. Your other nests stay safe.' : 'A tiny place just for the two of you.'}</p>
       </header>
 
-      ${gate ? `
+      ${gate && hashCode ? `
+      <section class="card card--alert">
+        <h2>💌 Open this invite in the app</h2>
+        <p class="card__hint">Links always open in the browser, so carry the code over:</p>
+        ${codeToCarry(hashCode, '')}
+        <details class="more">
+          <summary>Don’t have Sweet Nest on your Home Screen yet?</summary>
+          ${homeScreenSteps()}
+        </details>
+      </section>
+      <details class="card more">
+        <summary>Use it in this browser instead</summary>
+        <p class="card__hint">Only if you’ll always use Sweet Nest from this browser.</p>
+        ${joinCard}
+      </details>` : gate ? `
       <section class="card card--alert">
         <h2>📲 First, open Sweet Nest from your Home Screen</h2>
         <p class="card__hint">Your nest has to live in the Home Screen app. A nest made here in the browser stays here and won’t show up in the app.</p>
         ${homeScreenSteps()}
-        ${hashCode ? `<h3>Your code</h3>${codeToCarry(hashCode, '🍬 Sugar')}` : ''}
       </section>
       <details class="card more">
         <summary>Use it in this browser instead</summary>
@@ -208,6 +222,27 @@ function renderWelcome({ adding = false } = {}) {
     const code = newCode();
     store.update((s) => { s.pair = { code, role: 'a' }; s.createdAt = Date.now(); });
     renderCreated(code);
+  });
+
+  // Reads a code (or a whole invite message) from the clipboard. An invite always comes from Honey, so you're Sugar.
+  app.querySelector('#paste-code')?.addEventListener('click', async () => {
+    const form = app.querySelector('#join-form');
+    try {
+      const text = await navigator.clipboard.readText();
+      const found = (text.match(/join=([A-Za-z0-9]{8})/) || [])[1] ||
+        (text.toUpperCase().match(/\b([A-Z0-9]{4})-([A-Z0-9]{4})\b/) || []).slice(1).join('') ||
+        text.trim();
+      const code = cleanCode(found);
+      if (code.length !== 8) {
+        toast('No code found — copy it first, or type it in');
+        return;
+      }
+      form.code.value = prettyCode(code);
+      if (/join=|Our code:/i.test(text)) form.role.value = 'b';
+      toast('Code pasted 💕 Now tap “Join our nest”');
+    } catch {
+      toast('Couldn’t read the clipboard — type the code instead');
+    }
   });
 
   app.querySelector('#join-form').addEventListener('submit', (e) => {

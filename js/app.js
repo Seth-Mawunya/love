@@ -1,3 +1,4 @@
+import { showGuide } from './install-guide.js';
 import * as store from './store.js';
 import * as link from './link.js';
 import { esc, toast, ask, isStandalone, isIOS, ago } from './ui.js';
@@ -98,7 +99,8 @@ function homeScreenSteps() {
         <li>If this opened inside WhatsApp, Instagram or another app, tap <strong>•••</strong> and choose <strong>Open in Safari</strong>.</li>
         <li>In Safari, tap <strong>Share ⬆️</strong>, then <strong>Add to Home Screen</strong>.</li>
         <li>Close this, then open <strong>Sweet Nest</strong> from your Home Screen.</li>
-      </ol>`
+      </ol>
+      <button class="btn btn--primary btn--block" type="button" data-guide>Show me how</button>`
     : `<ol class="steps">
         <li>If this opened inside WhatsApp, Instagram or another app, tap <strong>⋮</strong> and choose <strong>Open in Chrome</strong>.</li>
         <li>Tap <strong>Install</strong> below, or Chrome’s menu <strong>⋮</strong> → <strong>Install app</strong> / <strong>Add to Home screen</strong>.</li>
@@ -301,14 +303,15 @@ function installCard() {
       <h2>📲 Put it on your Home Screen</h2>
       <p class="card__hint">${
         ios
-          ? 'In Safari tap the Share button, then “Add to Home Screen”. Open Sweet Nest from there.'
+          ? 'Add it from Safari’s Share menu so it opens like a real app. It takes three taps.'
           : 'Install it so it opens like a real app: tap the button below, or open your browser menu and choose “Install app” or “Add to Home screen”.'
       }</p>
-      ${ios ? '' : '<button class="btn btn--block" type="button" id="install" hidden>Install Sweet Nest</button>'}
+      ${ios ? '<button class="btn btn--primary btn--block" type="button" data-guide>Show me how</button>' : '<button class="btn btn--block" type="button" id="install" hidden>Install Sweet Nest</button>'}
     </section>`;
 }
 
 function bindInstall(root) {
+  root.querySelectorAll('[data-guide]').forEach((b) => b.addEventListener('click', showGuide));
   const btn = root.querySelector('#install');
   if (!btn) return;
   const show = () => { if (deferredInstall) btn.hidden = false; };

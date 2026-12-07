@@ -730,3 +730,56 @@ dialog.photo-view img { max-width: 94vw; max-height: 80dvh; border-radius: var(-
 @media (prefers-reduced-motion: reduce) {
   .couple__heart, .heart-fly, .toast { animation: none; }
 }
+
+/* ---------- iPhone Home Screen guide ---------- */
+dialog.guide { max-height: 92dvh; overflow-y: auto; }
+.guide__tip {
+  display: flex; flex-direction: column; gap: var(--space-2);
+  padding: var(--space-3); margin-bottom: var(--space-4);
+  border-radius: var(--radius-m); background: var(--c-surface-2);
+  font-size: var(--fs-s); color: var(--c-muted);
+}
+.guide__steps {
+  margin: 0 0 var(--space-4); padding-left: var(--space-5);
+  display: flex; flex-direction: column; gap: var(--space-4);
+}
+.guide__steps li::marker { font-weight: 800; color: var(--c-primary); }
+.guide__steps li > p:first-child { font-weight: 700; }
+.guide__mock {
+  display: flex; align-items: center; gap: var(--space-2);
+  margin-top: var(--space-2); padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-m); background: var(--c-surface-2); border: 1px solid var(--c-border);
+  width: fit-content; max-width: 100%;
+}
+.guide__key {
+  display: inline-grid; place-items: center; min-width: var(--tap); height: var(--tap);
+  border-radius: var(--radius-s); background: var(--c-surface); border: 2px solid var(--c-primary);
+  font-weight: 800;
+}
+.guide__mock--row { font-weight: 700; }
+.guide__plus {
+  display: inline-grid; place-items: center; width: 28px; height: 28px;
+  border-radius: var(--radius-s); border: 2px solid currentColor;
+}
+.guide__mock--icon { flex-direction: column; gap: var(--space-1); font-size: var(--fs-xs); font-weight: 700; }
+.guide__mock--icon img { border-radius: 14px; box-shadow: var(--shadow); }
+
+.share-hint {
+  position: fixed; z-index: 2050;
+  display: flex; flex-direction: column; align-items: center; gap: var(--space-1);
+  font-weight: 800; color: var(--c-primary); cursor: pointer;
+}
+.share-hint__label {
+  padding: var(--space-2) var(--space-3); border-radius: var(--radius-pill);
+  background: var(--c-surface); box-shadow: var(--shadow); border: 2px solid var(--c-primary);
+}
+.share-hint__arrow { font-size: var(--fs-emoji); animation: point-down 1s ease-in-out infinite; }
+.share-hint--center { bottom: calc(var(--space-2) + env(safe-area-inset-bottom)); left: 50%; transform: translateX(-50%); }
+.share-hint--right { bottom: calc(var(--space-2) + env(safe-area-inset-bottom)); right: var(--space-3); }
+.share-hint--top { top: calc(var(--space-2) + env(safe-area-inset-top)); right: var(--space-3); flex-direction: column-reverse; }
+.share-hint--top .share-hint__arrow { animation-name: point-up; }
+@keyframes point-down { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(10px); } }
+@keyframes point-up { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-10px); } }
+@media (prefers-reduced-motion: reduce) {
+  .share-hint__arrow { animation: none; }
+}

@@ -117,8 +117,22 @@ async function sendMedia(kind, data, extra = {}) {
 }
 
 // Send anything still waiting. Messages wait on this phone until both apps are open.
+const REBOX_MS = 11 * 3600000; // the mailbox keeps things ~12 hours; post again if still unconfirmed
+
+// Apart: texts and buzzes go to the mailbox once (photos and voice notes wait until you're both in).
+function boxFlush() {
+  const me = store.me();
+  const now = Date.now();
+  const q = store.get().messages.filter((m) => m.from === me && m.st === 'queued' && !m.media && now - (m.boxed || 0) > REBOX_MS);
+  if (!q.length) return;
+  link.send({ t: 'chat', msgs: q.map(({ id, text, kind, ts }) => ({ id, text, kind, ts })) });
+  const ids = new Set(q.map((m) => m.id));
+  store.update((s) => s.messages.forEach((m) => { if (ids.has(m.id)) m.boxed = now; }));
+}
+
 async function flush() {
-  if (!link.isOnline() || flushing) return;
+  if (!link.isOnline()) return boxFlush();
+  if (flushing) return;
   flushing = true;
   try {
     const me = store.me();

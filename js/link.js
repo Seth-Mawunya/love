@@ -10,6 +10,7 @@
 // - Closing the app says goodbye, so the other phone knows at once.
 // - When the other phone is away, redials slow down (2s → 15s) to save battery and data.
 import * as store from './store.js';
+import * as mailbox from './mailbox.js';
 
 const PREFIX = 'sweetnest-v1-';
 const TICK_MS = 2000;
@@ -105,14 +106,28 @@ export function onPresence(fn) {
   return () => presenceListeners.delete(fn);
 }
 
+// Things worth delivering later. Live-only things (typing, the touch heart, live drawing) are skipped.
+const MAILABLE = new Set(['chat', 'ack', 'react', 'game', 'mood', 'special', 'daily', 'people', 'loc-req', 'loc', 'loc-no']);
+
+// Straight to the other phone when you're both in the app; otherwise into the mailbox if it can wait.
 export function send(msg) {
-  if (!conn || !conn.open) return false;
-  try {
-    conn.send(msg);
-    return true;
-  } catch {
-    return false;
+  if (conn?.open) {
+    try {
+      conn.send(msg);
+      return true;
+    } catch { /* fall through to the mailbox */ }
   }
+  if (started && MAILABLE.has(msg?.t)) {
+    mailbox.post(msg);
+    return true;
+  }
+  return false;
+}
+
+// Mail picked up from the mailbox is handled exactly like a message from the other phone.
+function deliver(d) {
+  if (!d || typeof d !== 'object' || typeof d.t !== 'string' || !MAILABLE.has(d.t)) return;
+  emit(d.t, d);
 }
 
 function ids() {
@@ -121,7 +136,11 @@ function ids() {
   return { mine: `${PREFIX}${code}-${role}`, theirs: `${PREFIX}${code}-${other}` };
 }
 
+let started = false;
+
 export function start() {
+  started = true;
+  mailbox.start(deliver);
   calm(status);
   if (typeof window.Peer === 'undefined') {
     setStatus('broken');

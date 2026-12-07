@@ -20,7 +20,7 @@ export function init(appApi) {
   // If I asked while they were away, ask again as soon as they open the app.
   link.on('_open', () => {
     if (Date.now() - store.get().pendingAsk < ASK_KEEP_MS) {
-      link.send({ t: 'loc-req' });
+      link.send({ t: 'loc-req', ts: store.get().pendingAsk });
       waiting = true;
       updateInfo();
     }
@@ -61,7 +61,8 @@ async function shareMine({ silent = false } = {}) {
   }
 }
 
-async function onRequest() {
+async function onRequest(d) {
+  if (d?.ts && Date.now() - d.ts > ASK_KEEP_MS) return; // an old request picked up from the mailbox
   const name = store.nameOf(store.them());
   if (store.get().autoShare) {
     shareMine({ silent: true });
@@ -108,6 +109,7 @@ function requestTheirs() {
   const name = store.nameOf(store.them());
   if (!link.isOnline()) {
     store.update((s) => { s.pendingAsk = Date.now(); });
+    link.send({ t: 'loc-req', ts: Date.now() }); // waits in the mailbox until they open the app
     push.notifyPartner({ title: `📍 ${store.nameOf(store.me())}`, body: 'wants to see where you are — open Sweet Nest to share', path: '#/where' });
     toast(`📍 Asked ${name} — you’ll see it when they share`);
     updateInfo();

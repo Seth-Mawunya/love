@@ -11,7 +11,8 @@ const MAX_MESSAGES = 600;
 const DEFAULTS = {
   pair: null, // { code, role: 'a' | 'b', made: true if this phone created the nest }
   met: false, // true once the two phones have connected at least once
-  movedSeat: false, // true once this phone has switched from Honey to Sugar (or back) to fix a mix-up
+  movedSeat: false,
+  boxSince: '', // the last mailbox message picked up // true once this phone has switched from Honey to Sugar (or back) to fix a mix-up
   people: {
     a: { name: 'Honey', emoji: '🍯' },
     b: { name: 'Sugar', emoji: '🍬' },

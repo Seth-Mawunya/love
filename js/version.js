@@ -1,5 +1,5 @@
 // Changed by bump.ps1 on every release. Phones compare this with the live copy to know an update is out.
-export const APP_VERSION = '20261206-234659';
+export const APP_VERSION = '20261207-003006';
 
 // Files refreshed before the app reloads into a new version.
 export const FILES = [
@@ -26,4 +26,8 @@ export const FILES = [
   'js/games/quiz.js',
   'js/games/wyr.js',
   'js/games/tod.js',
+  'js/love.js',
+  'js/media.js',
+  'js/games/rps.js',
+  'js/games/memory.js',
 ];

@@ -6,6 +6,15 @@ import * as where from './where.js';
 import * as games from './games/index.js';
 import * as push from './push.js';
 import * as update from './update.js';
+import * as love from './love.js';
+
+const THEME_KEY = 'sweetnest.theme';
+const THEMES = [['pink', 'Pink', '#c72c66'], ['lavender', 'Lavender', '#7046cf'], ['ocean', 'Ocean', '#1a6fa3'], ['sunset', 'Sunset', '#c24a17'], ['mint', 'Mint', '#187a5c']];
+const applyTheme = (t) => {
+  if (t && t !== 'pink') document.documentElement.dataset.theme = t;
+  else delete document.documentElement.dataset.theme;
+};
+applyTheme(localStorage.getItem(THEME_KEY));
 
 const app = document.getElementById('app');
 const CODE_CHARS = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
@@ -240,6 +249,7 @@ function startApp() {
   if (!started) {
     started = true;
     push.init();
+    love.init(appApi);
     chat.init(appApi);
     where.init(appApi);
     games.init(appApi);
@@ -361,7 +371,7 @@ function personButton(role, tag) {
     <button class="person" type="button" data-edit aria-label="Edit names">
       <span class="avatar avatar--${role}" aria-hidden="true">${esc(store.emojiOf(role))}</span>
       <span class="person__name">${esc(store.nameOf(role))}</span>
-      <span class="person__tag">${tag}</span>
+      <span class="person__tag">${tag}${store.get().moods[role]?.e ? ` · ${esc(store.get().moods[role].e)}` : ''}</span>
     </button>`;
 }
 
@@ -369,6 +379,7 @@ function renderHome(view) {
   const me = store.me();
   const them = store.them();
   const unread = store.get().unread;
+  const extra = love.homeCards();
   view.innerHTML = `
     <section class="card couple" aria-label="Us">
       ${personButton(me, 'You')}
@@ -376,6 +387,7 @@ function renderHome(view) {
       ${personButton(them, 'Your love')}
     </section>
     <p class="card__hint center" id="seen">${esc(seenText())}</p>
+    ${extra.top}
 
     <section class="actions" aria-label="What to do">
       <a class="action" href="#/chat">
@@ -391,7 +403,7 @@ function renderHome(view) {
       <a class="action action--wide" href="#/games">
         <span class="action__icon" aria-hidden="true">🎮</span>
         <span class="action__title">Play together</span>
-        <span class="action__sub">Tic-Tac-Toe, Connect Four, drawing, quizzes and more</span>
+        <span class="action__sub">Eight games: Memory, Rock Paper Scissors, drawing, quizzes and more</span>
       </a>
     </section>
 
@@ -403,6 +415,7 @@ function renderHome(view) {
         ).join('')}
       </div>
     </section>
+    ${extra.bottom}
     ${store.get().push.setupDone ? '' : `
     <section class="card">
       <h2>🔔 Get notified when the app is closed</h2>
@@ -416,6 +429,7 @@ function renderHome(view) {
     b.addEventListener('click', () => chat.sendBuzz(b.dataset.buzz))
   );
   bindInstall(view);
+  return love.bindHome(view);
 }
 
 /* ---------------- settings ---------------- */
@@ -479,6 +493,32 @@ function renderSettings(view) {
       ${nameEditor(them, 'Your love')}
       <button class="btn btn--primary btn--block" type="submit">Save names</button>
     </form>
+
+    <form class="card" id="special">
+      <h2>💞 Our special days</h2>
+      <label class="field">
+        <span class="field__label">Together since</span>
+        <input class="input" type="date" name="since" value="${esc(s.special.since)}" max="${love.dayKey()}">
+      </label>
+      <label class="field">
+        <span class="field__label">Next special day</span>
+        <input class="input" name="label" maxlength="40" placeholder="Anniversary, next date, birthday…" value="${esc(s.special.label)}">
+      </label>
+      <label class="field">
+        <span class="field__label">Date</span>
+        <input class="input" type="date" name="date" value="${esc(s.special.date)}">
+      </label>
+      <button class="btn btn--primary btn--block" type="submit">Save special days</button>
+      <p class="card__hint">Shows on both phones: your days together and a countdown.</p>
+    </form>
+
+    <section class="card">
+      <h2>🎨 Colours</h2>
+      <div class="theme-picker" role="group" aria-label="Colour theme">
+        ${THEMES.map(([id, label, c]) => `<button type="button" class="theme-chip" data-theme-pick="${id}" aria-pressed="${(localStorage.getItem(THEME_KEY) || 'pink') === id}"><span class="theme-chip__dot" style="background:${c}"></span>${label}</button>`).join('')}
+      </div>
+      <p class="card__hint">Just for this phone.</p>
+    </section>
 
     <section class="card">
       <h2>Location</h2>
@@ -561,6 +601,19 @@ function renderSettings(view) {
     refreshTitle();
   });
 
+  view.querySelector('#special').addEventListener('submit', (e) => {
+    e.preventDefault();
+    const fd = new FormData(e.target);
+    love.saveSpecial({ since: String(fd.get('since') || ''), label: String(fd.get('label') || ''), date: String(fd.get('date') || '') });
+    toast(link.isOnline() ? 'Saved on both phones 💞' : 'Saved — it’ll update on both phones when you’re together');
+  });
+  view.querySelectorAll('[data-theme-pick]').forEach((b) =>
+    b.addEventListener('click', () => {
+      localStorage.setItem(THEME_KEY, b.dataset.themePick);
+      applyTheme(b.dataset.themePick);
+      view.querySelectorAll('[data-theme-pick]').forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
+    })
+  );
   view.querySelector('#auto').addEventListener('change', (e) => store.update((st) => { st.autoShare = e.target.checked; }));
   push.topicFor(me).then((topic) => {
     const t = view.querySelector('#topic');

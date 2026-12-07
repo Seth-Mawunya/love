@@ -1,0 +1,285 @@
+// Little things on the home screen: days together, streak, moods, question of the day, and touching hearts.
+import * as store from './store.js';
+import * as link from './link.js';
+import * as push from './push.js';
+import { esc, toast, vibrate } from './ui.js';
+import { DAILY_QUESTIONS } from './games/decks.js';
+
+export const MOODS = ['😊', '🥰', '😴', '🥳', '😢', '😤', '🤒', '🤔', '😋', '🙈'];
+const DAY_MS = 86400000;
+const HEARTBEAT = [90, 120, 90, 700];
+
+let api;
+let partnerTouching = false;
+let meTouching = false;
+let touchTimer = null;
+let touchStart = 0;
+let lastTouchToast = 0;
+let paintTouch = null;
+
+/* ---------- dates ---------- */
+export function dayKey(d = new Date()) {
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${y}-${m}-${day}`;
+}
+const fromKey = (k) => {
+  const [y, m, d] = k.split('-').map(Number);
+  return new Date(y, m - 1, d);
+};
+const daysBetween = (a, b) => Math.round((fromKey(dayKey(b)) - fromKey(dayKey(a))) / DAY_MS);
+
+export function streak() {
+  const days = new Set(store.get().together);
+  let d = new Date();
+  if (!days.has(dayKey(d))) d = new Date(Date.now() - DAY_MS);
+  let n = 0;
+  while (days.has(dayKey(d))) {
+    n++;
+    d = new Date(d.getTime() - DAY_MS);
+  }
+  return n;
+}
+
+function markTogether() {
+  const today = dayKey();
+  if (store.get().together.includes(today)) return;
+  store.update((s) => {
+    s.together.push(today);
+    s.together = s.together.slice(-400);
+  });
+  if (api?.route() === 'home') api.rerender();
+}
+
+export function todaysQuestion() {
+  const n = Math.floor(fromKey(dayKey()).getTime() / DAY_MS);
+  return DAILY_QUESTIONS[((n % DAILY_QUESTIONS.length) + DAILY_QUESTIONS.length) % DAILY_QUESTIONS.length];
+}
+
+/* ---------- sync ---------- */
+export function init(appApi) {
+  api = appApi;
+
+  link.on('_open', () => {
+    markTogether();
+    const s = store.get();
+    link.send({ t: 'mood', mood: s.moods[store.me()] });
+    link.send({ t: 'special', special: s.special });
+    // Re-send my answers from the last few days in case they missed them.
+    const me = store.me();
+    Object.entries(s.daily)
+      .filter(([k]) => daysBetween(fromKey(k), new Date()) <= 3)
+      .forEach(([date, ans]) => ans[me] && link.send({ t: 'daily', date, text: ans[me] }));
+    if (meTouching) link.send({ t: 'touch', on: true });
+  });
+
+  link.on('_close', () => {
+    partnerTouching = false;
+    paintTouch?.();
+  });
+
+  link.on('mood', (d) => {
+    const them = store.them();
+    const m = d.mood;
+    if (!m || typeof m.e !== 'string') return;
+    const cur = store.get().moods[them];
+    if (cur && cur.ts >= m.ts) return;
+    store.update((s) => { s.moods[them] = { e: m.e.slice(0, 8), ts: +m.ts || Date.now() }; });
+    if (d.live) toast(`${m.e} ${store.nameOf(them)} is feeling ${m.e} right now`);
+    if (api.route() === 'home') api.rerender();
+  });
+
+  link.on('special', (d) => {
+    const sp = d.special;
+    if (!sp || (sp.ts || 0) <= (store.get().special.ts || 0)) return;
+    store.update((s) => {
+      s.special = { since: String(sp.since || ''), label: String(sp.label || '').slice(0, 40), date: String(sp.date || ''), ts: sp.ts };
+    });
+    if (api.route() === 'home' || api.route() === 'settings') api.rerender();
+  });
+
+  link.on('daily', (d) => {
+    if (typeof d.date !== 'string' || typeof d.text !== 'string') return;
+    const them = store.them();
+    const had = store.get().daily[d.date]?.[them];
+    store.update((s) => {
+      s.daily[d.date] = { ...(s.daily[d.date] || {}), [them]: d.text.slice(0, 300) };
+      const keys = Object.keys(s.daily).sort();
+      keys.slice(0, Math.max(0, keys.length - 30)).forEach((k) => delete s.daily[k]);
+    });
+    if (!had && d.date === dayKey()) {
+      if (api.route() === 'home') api.rerender();
+      else toast(`💭 ${store.nameOf(them)} answered today’s question`, { onClick: () => api.go('#/home') });
+    }
+  });
+
+  link.on('touch', (d) => {
+    partnerTouching = !!d.on;
+    if (partnerTouching && api.route() !== 'home' && Date.now() - lastTouchToast > 60000) {
+      lastTouchToast = Date.now();
+      toast(`💓 ${store.nameOf(store.them())} is holding the heart — come touch it!`, { onClick: () => api.go('#/home') });
+    }
+    paintTouch?.();
+  });
+}
+
+export function setMood(e) {
+  const mood = { e, ts: Date.now() };
+  store.update((s) => { s.moods[store.me()] = mood; });
+  link.send({ t: 'mood', mood, live: true });
+}
+
+export function saveSpecial({ since, label, date }) {
+  const special = { since, label: label.trim().slice(0, 40), date, ts: Date.now() };
+  store.update((s) => { s.special = special; });
+  link.send({ t: 'special', special });
+}
+
+/* ---------- home cards ---------- */
+function statsHtml() {
+  const sp = store.get().special;
+  const parts = [];
+  if (sp.since) {
+    const n = daysBetween(fromKey(sp.since), new Date());
+    if (n >= 0) parts.push(`<div class="stat"><span class="stat__num">${n.toLocaleString()}</span><span class="stat__label">days together 💞</span></div>`);
+  }
+  const s = streak();
+  parts.push(`<div class="stat"><span class="stat__num">${s}${s ? '🔥' : ''}</span><span class="stat__label">day streak</span></div>`);
+  if (sp.date && sp.label) {
+    let target = fromKey(sp.date);
+    const k = daysBetween(new Date(), target);
+    const when = k === 0 ? 'today! 🎉' : k > 0 ? `in ${k} day${k === 1 ? '' : 's'}` : `${-k} days ago`;
+    parts.push(`<div class="stat"><span class="stat__num">${k > 0 ? k : '🎉'}</span><span class="stat__label">${esc(sp.label)} ${when}</span></div>`);
+  }
+  return `<section class="card stats" aria-label="Our numbers">${parts.join('')}</section>
+    ${sp.since ? '' : '<p class="card__hint center"><a href="#/settings">Add the day you got together</a> to count your days 💞</p>'}`;
+}
+
+function moodHtml() {
+  const s = store.get();
+  const mine = s.moods[store.me()]?.e;
+  const theirs = s.moods[store.them()];
+  return `
+    <section class="card">
+      <h2>How are you feeling?</h2>
+      <div class="mood-picker" role="group" aria-label="My mood">
+        ${MOODS.map((e) => `<button type="button" data-mood="${e}" aria-pressed="${e === mine}">${e}</button>`).join('')}
+      </div>
+      <p class="card__hint">${
+        theirs ? `${esc(store.nameOf(store.them()))} is feeling ${esc(theirs.e)}` : `${esc(store.nameOf(store.them()))} hasn’t picked a mood yet.`
+      }</p>
+    </section>`;
+}
+
+function dailyHtml() {
+  const date = dayKey();
+  const ans = store.get().daily[date] || {};
+  const me = store.me();
+  const them = store.them();
+  const theirName = esc(store.nameOf(them));
+  let body;
+  if (!ans[me]) {
+    body = `
+      <form class="chat__form" id="daily-form">
+        <label class="sr-only" for="daily">Your answer</label>
+        <input class="input" id="daily" maxlength="300" autocomplete="off" placeholder="Your answer…" required>
+        <button class="btn btn--primary" type="submit">Send</button>
+      </form>
+      <p class="card__hint">${ans[them] ? `${theirName} already answered — answer to see it 👀` : `Answer, then see what ${theirName} says.`}</p>`;
+  } else if (!ans[them]) {
+    body = `<div class="reveal"><div><p class="label">You</p><p>${esc(ans[me])}</p></div><div><p class="label">${theirName}</p><p>🤫 waiting…</p></div></div>`;
+  } else {
+    body = `<div class="reveal"><div><p class="label">You</p><p>${esc(ans[me])}</p></div><div><p class="label">${theirName}</p><p>${esc(ans[them])}</p></div></div>`;
+  }
+  return `
+    <section class="card">
+      <h2>💭 Question of the day</h2>
+      <p class="prompt-card prompt-card--small">${esc(todaysQuestion())}</p>
+      ${body}
+    </section>`;
+}
+
+function touchHtml() {
+  return `
+    <section class="card touch" id="touch">
+      <h2>Hold the heart together</h2>
+      <button class="touch__heart" type="button" id="touch-btn" aria-label="Hold the heart">💗</button>
+      <p class="touch__text" id="touch-text" aria-live="polite"></p>
+    </section>`;
+}
+
+export function homeCards() {
+  return { top: statsHtml(), bottom: `${touchHtml()}${dailyHtml()}${moodHtml()}` };
+}
+
+export function bindHome(view) {
+  view.querySelectorAll('[data-mood]').forEach((b) =>
+    b.addEventListener('click', () => {
+      setMood(b.dataset.mood);
+      view.querySelectorAll('[data-mood]').forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
+    })
+  );
+
+  view.querySelector('#daily-form')?.addEventListener('submit', (e) => {
+    e.preventDefault();
+    const text = view.querySelector('#daily').value.trim();
+    if (!text) return;
+    const date = dayKey();
+    store.update((s) => { s.daily[date] = { ...(s.daily[date] || {}), [store.me()]: text }; });
+    link.send({ t: 'daily', date, text });
+    push.notifyPartner({ title: `💭 ${store.nameOf(store.me())}`, body: 'answered today’s question — your turn!', path: '#/home' });
+    api.rerender();
+  });
+
+  // touching hearts
+  const btn = view.querySelector('#touch-btn');
+  const text = view.querySelector('#touch-text');
+  const card = view.querySelector('#touch');
+  const name = store.nameOf(store.them());
+
+  paintTouch = () => {
+    if (!card.isConnected) return;
+    const both = meTouching && partnerTouching && link.isOnline();
+    card.classList.toggle('touch--both', both);
+    card.classList.toggle('touch--partner', partnerTouching && !meTouching);
+    card.classList.toggle('touch--me', meTouching && !partnerTouching);
+    if (!link.isOnline()) text.textContent = `Works when ${name} is in the app too.`;
+    else if (both) text.textContent = `💞 Hearts touching… ${Math.floor((Date.now() - touchStart) / 1000)}s`;
+    else if (partnerTouching) text.textContent = `${name} is holding the heart — hold it too!`;
+    else if (meTouching) text.textContent = `Waiting for ${name} to hold it…`;
+    else text.textContent = `Press and hold. When you both hold it, you’ll feel each other’s heartbeat.`;
+
+    clearInterval(touchTimer);
+    if (both) {
+      if (!touchStart) touchStart = Date.now();
+      vibrate(HEARTBEAT);
+      touchTimer = setInterval(() => {
+        if (!card.isConnected) return clearInterval(touchTimer);
+        vibrate(HEARTBEAT);
+        text.textContent = `💞 Hearts touching… ${Math.floor((Date.now() - touchStart) / 1000)}s`;
+      }, 1000);
+    } else touchStart = 0;
+  };
+
+  const press = (on) => {
+    if (meTouching === on) return;
+    meTouching = on;
+    link.send({ t: 'touch', on });
+    paintTouch();
+  };
+  btn.addEventListener('pointerdown', (e) => {
+    e.preventDefault();
+    btn.setPointerCapture?.(e.pointerId);
+    press(true);
+  });
+  ['pointerup', 'pointercancel', 'lostpointercapture'].forEach((ev) => btn.addEventListener(ev, () => press(false)));
+  btn.addEventListener('contextmenu', (e) => e.preventDefault());
+  paintTouch();
+
+  return () => {
+    press(false);
+    clearInterval(touchTimer);
+    paintTouch = null;
+  };
+}

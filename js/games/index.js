@@ -8,8 +8,10 @@ import draw from './draw.js';
 import quiz from './quiz.js';
 import wyr from './wyr.js';
 import tod from './tod.js';
+import rps from './rps.js';
+import memory from './memory.js';
 
-const GAMES = [ttt, connect4, draw, quiz, wyr, tod];
+const GAMES = [memory, rps, ttt, connect4, draw, quiz, wyr, tod];
 
 let api;
 let openId = null;

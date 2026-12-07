@@ -520,6 +520,128 @@ dialog.sheet::backdrop { background: var(--c-overlay); }
 .sheet__text { color: var(--c-muted); margin-bottom: var(--space-4); }
 .sheet__actions { display: flex; flex-direction: column; gap: var(--space-2); }
 
+/* ---------- love extras ---------- */
+.stats { flex-direction: row; justify-content: space-around; text-align: center; gap: var(--space-2); }
+.stat { display: flex; flex-direction: column; align-items: center; gap: 2px; flex: 1; min-width: 0; }
+.stat__num { font-size: var(--fs-xl); font-weight: 800; color: var(--c-primary); }
+.stat__label { font-size: var(--fs-xs); color: var(--c-muted); font-weight: 700; }
+
+.mood-picker { display: grid; grid-template-columns: repeat(5, 1fr); gap: var(--space-2); }
+.mood-picker button {
+  min-height: var(--tap);
+  border-radius: var(--radius-m);
+  border: 1px solid var(--c-border);
+  background: var(--c-surface-2);
+  font-size: var(--fs-xl);
+  cursor: pointer;
+}
+.mood-picker button[aria-pressed="true"] { border-color: var(--c-primary); background: var(--c-primary-soft); transform: scale(1.06); }
+
+.prompt-card--small { font-size: var(--fs-m); min-height: 0; padding: var(--space-4); }
+
+.touch { align-items: center; text-align: center; }
+.touch__heart {
+  width: 120px; height: 120px;
+  border-radius: 50%;
+  border: 0;
+  background: var(--c-primary-soft);
+  font-size: var(--fs-emoji);
+  cursor: pointer;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+  transition: transform 0.15s ease, box-shadow 0.3s ease;
+}
+.touch__text { color: var(--c-muted); font-size: var(--fs-s); font-weight: 700; min-height: 2.6em; }
+.touch--me .touch__heart { transform: scale(0.94); }
+.touch--partner .touch__heart { animation: beat 1.2s ease-in-out infinite; box-shadow: 0 0 0 6px var(--c-primary-soft); }
+.touch--both .touch__heart {
+  animation: beat 1s ease-in-out infinite;
+  background: var(--c-primary);
+  box-shadow: 0 0 0 10px var(--c-primary-soft), 0 0 40px var(--c-primary);
+}
+.touch--both .touch__text { color: var(--c-primary); }
+
+.theme-picker { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+.theme-chip {
+  display: inline-flex; align-items: center; gap: var(--space-2);
+  min-height: var(--tap);
+  padding: var(--space-1) var(--space-3);
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--c-border);
+  background: var(--c-surface-2);
+  font-weight: 700;
+  cursor: pointer;
+}
+.theme-chip[aria-pressed="true"] { border-color: var(--c-primary); background: var(--c-primary-soft); }
+.theme-chip__dot { width: 18px; height: 18px; border-radius: 50%; }
+
+/* ---------- chat media ---------- */
+.btn--icon { padding: var(--space-2); min-width: var(--tap); font-size: var(--fs-l); flex: none; }
+.chat__form .btn--icon { border-radius: 50%; }
+.msg__photo { padding: 0; border: 0; background: none; cursor: zoom-in; border-radius: var(--radius-m); overflow: hidden; }
+.msg__photo img { display: block; max-width: 220px; max-height: 280px; border-radius: var(--radius-m); background: var(--c-surface-2); min-width: 80px; min-height: 80px; }
+.msg__voice { display: flex; flex-direction: column; gap: var(--space-1); }
+.msg__voice audio { width: 220px; max-width: 100%; height: 36px; }
+.msg__react {
+  margin-top: -10px;
+  padding: 0 var(--space-1);
+  border-radius: var(--radius-pill);
+  background: var(--c-surface);
+  border: 1px solid var(--c-border);
+  font-size: var(--fs-s);
+  align-self: flex-end;
+}
+.msg--me .msg__react { align-self: flex-start; }
+.rec {
+  display: flex; align-items: center; gap: var(--space-3);
+  padding: var(--space-2) 0 var(--space-3);
+  font-weight: 800;
+}
+.rec #rec-time { flex: 1; }
+.rec__dot { width: 12px; height: 12px; border-radius: 50%; background: var(--c-danger); animation: beat 1s ease-in-out infinite; }
+dialog.photo-view {
+  border: 0; padding: var(--space-3); background: transparent;
+  max-width: 100vw; max-height: 100dvh;
+  display: flex; flex-direction: column; align-items: center; gap: var(--space-3);
+}
+dialog.photo-view:not([open]) { display: none; }
+dialog.photo-view::backdrop { background: var(--c-overlay); }
+dialog.photo-view img { max-width: 94vw; max-height: 80dvh; border-radius: var(--radius-m); }
+
+/* ---------- more games ---------- */
+.rps { display: grid; grid-template-columns: repeat(3, 1fr); gap: var(--space-3); }
+.rps button {
+  aspect-ratio: 1;
+  border-radius: var(--radius-l);
+  border: 2px solid var(--c-border);
+  background: var(--c-surface);
+  font-size: var(--fs-emoji);
+  cursor: pointer;
+  box-shadow: var(--shadow);
+}
+.rps button[aria-pressed="true"] { border-color: var(--c-primary); background: var(--c-primary-soft); }
+.rps button:disabled { cursor: default; }
+.rps-face { display: flex; justify-content: center; align-items: center; gap: var(--space-5); font-size: var(--fs-emoji); }
+.rps-face small { display: block; font-size: var(--fs-xs); color: var(--c-muted); font-weight: 700; text-align: center; }
+
+.mem { display: grid; grid-template-columns: repeat(4, 1fr); gap: var(--space-2); width: min(100%, 380px); margin: 0 auto; }
+.mem button {
+  aspect-ratio: 1;
+  border-radius: var(--radius-m);
+  border: 0;
+  background: var(--c-primary);
+  color: var(--c-on-primary);
+  font-size: var(--fs-xl);
+  cursor: pointer;
+  box-shadow: var(--shadow);
+  transition: transform 0.2s ease, background-color 0.2s ease;
+}
+.mem button.up { background: var(--c-surface); }
+.mem button.done { background: var(--c-primary-soft); opacity: 0.7; }
+.mem button:disabled { cursor: default; }
+
 /* ---------- update bar ---------- */
 .update-bar {
   position: fixed;

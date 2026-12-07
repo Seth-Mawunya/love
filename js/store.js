@@ -26,6 +26,10 @@ const DEFAULTS = {
   partnerIOS: null,
   pendingAsk: 0,
   createdAt: 0,
+  moods: { a: null, b: null }, // { e, ts }
+  special: { since: '', label: '', date: '', ts: 0 },
+  together: [], // days ('YYYY-MM-DD') when both of you were in the app
+  daily: {}, // 'YYYY-MM-DD' -> { a: answer, b: answer }
 };
 
 const clone = (o) => JSON.parse(JSON.stringify(o));

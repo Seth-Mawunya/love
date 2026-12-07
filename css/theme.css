@@ -80,3 +80,31 @@
     --shadow: 0 6px 20px rgba(0, 0, 0, 0.35);
   }
 }
+
+/* ---------- colour themes (picked in the Us tab, saved per phone) ---------- */
+:root[data-theme="lavender"] {
+  --c-bg: #f8f4ff; --c-bg-accent: #ece3ff; --c-surface-2: #f4eeff; --c-border: #e0d4fa;
+  --c-primary: #7046cf; --c-primary-hover: #5c35b5; --c-primary-soft: #e9defc;
+  --shadow: 0 6px 20px rgba(112, 70, 207, 0.12);
+}
+:root[data-theme="ocean"] {
+  --c-bg: #f3f9fd; --c-bg-accent: #dceefa; --c-surface-2: #edf6fc; --c-border: #cfe4f2;
+  --c-primary: #1a6fa3; --c-primary-hover: #145a86; --c-primary-soft: #d6ecf8;
+  --shadow: 0 6px 20px rgba(26, 111, 163, 0.12);
+}
+:root[data-theme="sunset"] {
+  --c-bg: #fff7f2; --c-bg-accent: #ffe6d6; --c-surface-2: #fff0e7; --c-border: #f6d5c2;
+  --c-primary: #c24a17; --c-primary-hover: #a53e12; --c-primary-soft: #ffe0cf;
+  --shadow: 0 6px 20px rgba(194, 74, 23, 0.12);
+}
+:root[data-theme="mint"] {
+  --c-bg: #f3fbf8; --c-bg-accent: #daf3e9; --c-surface-2: #ebf8f2; --c-border: #c9eadc;
+  --c-primary: #187a5c; --c-primary-hover: #12624a; --c-primary-soft: #d3f2e6;
+  --shadow: 0 6px 20px rgba(24, 122, 92, 0.12);
+}
+@media (prefers-color-scheme: dark) {
+  :root[data-theme="lavender"] { --c-bg: #15111d; --c-bg-accent: #221a33; --c-surface: #1e1829; --c-surface-2: #271f36; --c-border: #3b2f52; --c-primary: #b794ff; --c-primary-hover: #c9adff; --c-primary-soft: #33264d; }
+  :root[data-theme="ocean"] { --c-bg: #0e151b; --c-bg-accent: #14222d; --c-surface: #152029; --c-surface-2: #1b2934; --c-border: #2a3e4d; --c-primary: #6cc4f5; --c-primary-hover: #8fd3f8; --c-primary-soft: #18374a; }
+  :root[data-theme="sunset"] { --c-bg: #1b120e; --c-bg-accent: #2b1a12; --c-surface: #261812; --c-surface-2: #301f17; --c-border: #4b3022; --c-primary: #ff9466; --c-primary-hover: #ffab88; --c-primary-soft: #4a2616; }
+  :root[data-theme="mint"] { --c-bg: #0e1814; --c-bg-accent: #13241d; --c-surface: #14211b; --c-surface-2: #1a2b23; --c-border: #284237; --c-primary: #5fd6a8; --c-primary-hover: #85e2be; --c-primary-soft: #173d30; }
+}

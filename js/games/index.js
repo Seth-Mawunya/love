@@ -79,11 +79,8 @@ export function render(view, arg) {
   let cleanup = null;
 
   const paintAway = () => {
-    away.textContent = link.isOnline()
-      ? ''
-      : g.live
-        ? `${store.nameOf(store.them())} isn’t here right now — this one works when you’re both in the app.`
-        : `${store.nameOf(store.them())} isn’t here right now — your moves will sync when you’re both in the app.`;
+    // Turn games just work (moves arrive later), so only live games mention it, and only once it's clear.
+    away.textContent = g.live && link.getPresence() === 'away' ? `Best when ${store.nameOf(store.them())} is here too 💞` : '';
   };
   const paint = () => {
     cleanup?.();
@@ -94,7 +91,7 @@ export function render(view, arg) {
   reopen = paint;
   paint();
   paintAway();
-  const unStatus = link.onStatus(paintAway);
+  const unStatus = link.onPresence(paintAway);
 
   return () => {
     unStatus();

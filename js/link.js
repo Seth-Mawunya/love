@@ -66,6 +66,40 @@ function setStatus(s) {
   if (s === status) return;
   status = s;
   statusListeners.forEach((fn) => fn(s));
+  calm(s);
+}
+
+/* ---------- what people see ----------
+   The connection changes state often (reconnecting, short blips). People only need to know one thing:
+   are we together right now? "together" shows straight away; "away" and "offline" only once they've
+   lasted a few seconds, so a blip never flickers on screen. Starts as null (not decided yet). */
+const AWAY_AFTER_MS = 8000;
+const STARTUP_MS = 6000;
+const loadedAt = Date.now();
+const presenceListeners = new Set();
+let presence = null; // null | together | away | offline
+let calmTimer = null;
+
+function showPresence(p) {
+  if (p === presence) return;
+  presence = p;
+  presenceListeners.forEach((fn) => fn(p));
+}
+
+function calm(s) {
+  clearTimeout(calmTimer);
+  if (s === 'online') return showPresence('together');
+  const want = s === 'nonet' ? 'offline' : 'away';
+  const wait = presence === 'together' ? AWAY_AFTER_MS : Math.max(0, STARTUP_MS - (Date.now() - loadedAt));
+  calmTimer = setTimeout(() => showPresence(want), wait);
+}
+
+export const getPresence = () => presence;
+export const isTogether = () => presence === 'together';
+export function onPresence(fn) {
+  presenceListeners.add(fn);
+  fn(presence);
+  return () => presenceListeners.delete(fn);
 }
 
 export function send(msg) {
@@ -85,6 +119,7 @@ function ids() {
 }
 
 export function start() {
+  calm(status);
   if (typeof window.Peer === 'undefined') {
     setStatus('broken');
     return;

@@ -109,7 +109,7 @@ function requestTheirs() {
   if (!link.isOnline()) {
     store.update((s) => { s.pendingAsk = Date.now(); });
     push.notifyPartner({ title: `📍 ${store.nameOf(store.me())}`, body: 'wants to see where you are — open Sweet Nest to share', path: '#/where' });
-    toast(`${name} isn’t in the app right now. We sent a notification and will ask again when they open it.`);
+    toast(`📍 Asked ${name} — you’ll see it when they share`);
     updateInfo();
     return;
   }
@@ -208,7 +208,6 @@ export function render(view) {
   infoEl = view.querySelector('#loc-info');
   view.querySelector('#ask').addEventListener('click', requestTheirs);
   view.querySelector('#mine').addEventListener('click', () => {
-    if (!link.isOnline()) toast(`${store.nameOf(them)} isn’t here right now — they’ll see it next time you share.`);
     shareMine();
   });
 

@@ -244,7 +244,7 @@ export function bindHome(view) {
     card.classList.toggle('touch--both', both);
     card.classList.toggle('touch--partner', partnerTouching && !meTouching);
     card.classList.toggle('touch--me', meTouching && !partnerTouching);
-    if (!link.isOnline()) text.textContent = `Works when ${name} is in the app too.`;
+    if (!link.isOnline()) text.textContent = `Hold it together when ${name} is here 💞`;
     else if (both) text.textContent = `💞 Hearts touching… ${Math.floor((Date.now() - touchStart) / 1000)}s`;
     else if (partnerTouching) text.textContent = `${name} is holding the heart — hold it too!`;
     else if (meTouching) text.textContent = `Waiting for ${name} to hold it…`;

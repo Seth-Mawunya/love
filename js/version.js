@@ -1,5 +1,5 @@
 // Changed by bump.ps1 on every release. Phones compare this with the live copy to know an update is out.
-export const APP_VERSION = '20261207-005522';
+export const APP_VERSION = '20261207-010235';
 
 // Files refreshed before the app reloads into a new version.
 export const FILES = [

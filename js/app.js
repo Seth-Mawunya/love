@@ -333,12 +333,12 @@ function startApp() {
         if (current.route === 'home' || current.route === 'settings') render();
       }
     });
-    link.onStatus(renderStatus);
+    link.onPresence(renderStatus);
     store.subscribe(renderUnread);
     window.addEventListener('hashchange', render);
     link.start();
   }
-  renderStatus(link.getStatus());
+  renderStatus(link.getPresence());
   renderUnread();
   render();
 }
@@ -392,24 +392,22 @@ function refreshTitle() {
   document.title = `Sweet Nest · ${t.textContent}`;
 }
 
-function renderStatus(s) {
+// Just one calm answer: together or not. Nothing shows until it's clear, so opening the app doesn't flicker.
+function renderStatus(p) {
   const el = document.getElementById('status');
   if (!el) return;
   const them = store.nameOf(store.them());
   const map = {
-    online: ['pill--online', 'Together now'],
-    offline: ['pill--away', `${them} is away`],
-    connecting: ['pill--wait', 'Connecting…'],
-    taken: ['pill--wait', 'Open on another screen?'],
-    nonet: ['pill--wait', 'No internet'],
-    broken: ['pill--wait', 'Can’t reach the link — reload'],
+    together: ['pill--online', 'Together now'],
+    away: ['pill--away', `${them} is away`],
+    offline: ['pill--away', 'You’re offline'],
   };
-  const [cls, label] = map[s] || map.connecting;
+  const [cls, label] = map[p] || ['pill--quiet', '…'];
   el.className = 'pill ' + cls;
   el.textContent = label;
   if (current.route === 'home') {
     const heart = document.querySelector('.couple__heart');
-    heart?.classList.toggle('couple__heart--away', s !== 'online');
+    heart?.classList.toggle('couple__heart--away', p !== 'together');
     const seen = document.getElementById('seen');
     if (seen) seen.textContent = seenText();
   }
@@ -425,7 +423,7 @@ function renderUnread() {
 
 function seenText() {
   const them = store.nameOf(store.them());
-  if (link.isOnline()) return `${them} is here with you right now 💞`;
+  if (link.isTogether()) return `${them} is here with you right now 💞`;
   const last = store.get().lastSeen;
   return last ? `${them} was last here ${ago(last)}.` : `Waiting for ${them} to open Sweet Nest.`;
 }
@@ -457,7 +455,7 @@ function renderHome(view) {
     ${inPhoneBrowser() ? browserWarning(store.get().pair.code, me) : ''}
     <section class="card couple" aria-label="Us">
       ${personButton(me, 'You')}
-      <span class="couple__heart ${link.isOnline() ? '' : 'couple__heart--away'}" aria-hidden="true">💞</span>
+      <span class="couple__heart ${link.isTogether() ? '' : 'couple__heart--away'}" aria-hidden="true">💞</span>
       ${personButton(them, 'Your love')}
     </section>
     <p class="card__hint center" id="seen">${esc(seenText())}</p>
@@ -672,7 +670,7 @@ function renderSettings(view) {
     };
     store.update((st) => { st.people = people; });
     link.send({ t: 'people', people });
-    toast(link.isOnline() ? 'Names saved on both phones 💕' : 'Names saved — they’ll update when you’re both here');
+    toast('Names saved 💕');
     refreshTitle();
   });
 
@@ -680,7 +678,7 @@ function renderSettings(view) {
     e.preventDefault();
     const fd = new FormData(e.target);
     love.saveSpecial({ since: String(fd.get('since') || ''), label: String(fd.get('label') || ''), date: String(fd.get('date') || '') });
-    toast(link.isOnline() ? 'Saved on both phones 💞' : 'Saved — it’ll update on both phones when you’re together');
+    toast('Saved 💞');
   });
   view.querySelectorAll('[data-theme-pick]').forEach((b) =>
     b.addEventListener('click', () => {

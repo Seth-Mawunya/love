@@ -105,7 +105,7 @@ export function sendBuzz(k) {
   add(k, 'buzz');
   push.notifyPartner({ title: `${emoji} ${store.nameOf(store.me())}`, body: words, path: '#/chat' });
   hearts(emoji, 8);
-  toast(link.isOnline() ? `${emoji} Sent to ${store.nameOf(store.them())}` : `${emoji} Saved — it’ll fly over when you’re both here`);
+  toast(`${emoji} Sent to ${store.nameOf(store.them())}`);
 }
 
 async function sendMedia(kind, data, extra = {}) {
@@ -208,7 +208,7 @@ function messageHtml(m, me) {
     body = `<p class="msg__bubble">${esc(m.text)}</p>`;
   }
   const reacts = Object.values(m.react || {});
-  const tick = mine ? (m.st === 'queued' ? ' · 🕓 waiting' : ' · ✓✓') : '';
+  const tick = mine ? (m.st === 'queued' ? ' · ✓' : ' · ✓✓') : '';
   return `<li class="msg ${mine ? 'msg--me' : ''} ${m.kind === 'buzz' ? 'msg--buzz' : ''}" data-id="${esc(m.id)}">
     ${body}
     ${reacts.length ? `<span class="msg__react" aria-label="Reactions">${reacts.join('')}</span>` : ''}

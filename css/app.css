@@ -128,6 +128,7 @@ details.card.more[open] { gap: var(--space-3); }
 .pill--online { color: var(--c-ok); }
 .pill--away { color: var(--c-muted); }
 .pill--wait { color: var(--c-warn); }
+.pill--quiet { visibility: hidden; } /* holds the space while we find out, so nothing jumps */
 
 /* ---------- cards ---------- */
 .card {

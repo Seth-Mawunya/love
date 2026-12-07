@@ -92,6 +92,19 @@ button, input, select, textarea { font: inherit; color: inherit; }
   text-align: center;
 }
 
+.card--alert { border: 2px solid var(--c-warn); }
+details.more > summary {
+  cursor: pointer;
+  font-weight: 700;
+  color: var(--c-primary);
+  min-height: var(--tap);
+  display: flex;
+  align-items: center;
+}
+details.more[open] > summary { margin-bottom: var(--space-2); }
+details.card.more { gap: 0; }
+details.card.more[open] { gap: var(--space-3); }
+
 /* ---------- pills ---------- */
 .pill {
   display: inline-flex;

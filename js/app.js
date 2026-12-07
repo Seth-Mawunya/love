@@ -59,7 +59,7 @@ function inviteText(code) {
     `💕 Join me on Sweet Nest!\n\n` +
     `1. Open ${SITE}#join=${code}\n` +
     `2. Add it to your Home Screen (Share → Add to Home Screen)\n` +
-    `3. Open Sweet Nest and join with our code: ${prettyCode(code)}`
+    `3. Open Sweet Nest from your Home Screen (not from this link) and join with our code: ${prettyCode(code)}`
   );
 }
 
@@ -88,25 +88,71 @@ function enterNest() {
   else startApp();
 }
 
+// On a phone, the Home Screen app keeps its own storage, apart from the browser (and from the browser inside
+// WhatsApp or Instagram). A nest set up in the browser never shows up in the app, so we send people to the app first.
+const inPhoneBrowser = () => !isStandalone() && (isIOS() || /android/i.test(navigator.userAgent));
+
+function homeScreenSteps() {
+  return isIOS()
+    ? `<ol class="steps">
+        <li>If this opened inside WhatsApp, Instagram or another app, tap <strong>•••</strong> and choose <strong>Open in Safari</strong>.</li>
+        <li>In Safari, tap <strong>Share ⬆️</strong>, then <strong>Add to Home Screen</strong>.</li>
+        <li>Close this, then open <strong>Sweet Nest</strong> from your Home Screen.</li>
+      </ol>`
+    : `<ol class="steps">
+        <li>If this opened inside WhatsApp, Instagram or another app, tap <strong>⋮</strong> and choose <strong>Open in Chrome</strong>.</li>
+        <li>Tap <strong>Install</strong> below, or Chrome’s menu <strong>⋮</strong> → <strong>Install app</strong> / <strong>Add to Home screen</strong>.</li>
+        <li>Open <strong>Sweet Nest</strong> from your Home Screen.</li>
+      </ol>
+      <button class="btn btn--block" type="button" id="install" hidden>Install Sweet Nest</button>`;
+}
+
+function codeToCarry(code, roleLabel) {
+  return `
+    <p class="code-display">${prettyCode(code)}</p>
+    <p class="card__hint center">In the app, tap <strong>Join with a code</strong>, type this code${roleLabel ? ` and pick <strong>${roleLabel}</strong>` : ''}.</p>
+    <button class="btn btn--block" type="button" data-copy-code="${code}">Copy code</button>`;
+}
+
+function browserWarning(code, role) {
+  const label = role === 'a' ? '🍯 Honey' : '🍬 Sugar';
+  return `
+    <section class="card card--alert">
+      <h2>⚠️ You’re in the browser, not the app</h2>
+      <p class="card__hint">This nest only lives in this browser. The Sweet Nest app on your Home Screen keeps its own nests, so open it and join this same nest there:</p>
+      ${codeToCarry(code, label)}
+      <details class="more">
+        <summary>How to add it to your Home Screen</summary>
+        ${homeScreenSteps()}
+      </details>
+    </section>`;
+}
+
+function bindCopyCode(root) {
+  root.querySelectorAll('[data-copy-code]').forEach((b) =>
+    b.addEventListener('click', async () => {
+      try {
+        await navigator.clipboard.writeText(prettyCode(b.dataset.copyCode));
+        toast('Code copied 📋');
+      } catch {
+        toast('Write this code down: ' + prettyCode(b.dataset.copyCode));
+      }
+    })
+  );
+}
+
 function renderWelcome({ adding = false } = {}) {
   const hashCode = cleanCode((location.hash.match(/join=([A-Za-z0-9-]+)/) || [])[1]);
-  app.innerHTML = `
-    <main class="welcome">
-      ${adding ? '<button class="btn btn--ghost" type="button" id="back">← Back to my nest</button>' : ''}
-      <header class="welcome__hero">
-        <span class="welcome__logo" aria-hidden="true">💞</span>
-        <h1 class="welcome__title">${adding ? 'Add another nest' : 'Sweet Nest'}</h1>
-        <p class="welcome__sub">${adding ? 'Start a new nest or join one with a code. Your other nests stay safe.' : 'A tiny place just for the two of you.'}</p>
-      </header>
-
-      ${adding ? '' : installCard()}
-
+  const gate = inPhoneBrowser() && !adding;
+  const standalone = isStandalone();
+  const createCard = `
       <section class="card" ${hashCode ? 'hidden' : ''} id="create-card">
         <h2>Start our nest</h2>
+        <p class="card__hint">Only <strong>one</strong> of you creates the nest. If your love already sent you a code, join with it instead.</p>
         <p class="card__hint">You’ll be 🍯 Honey and get a secret code to send to your love. You can change names later.</p>
         <button class="btn btn--primary btn--block" type="button" id="create">Create our nest</button>
-      </section>
-
+      </section>`;
+  const joinCard = `
       <section class="card">
         <h2>Join with a code</h2>
         <form id="join-form" class="stack">
@@ -123,13 +169,36 @@ function renderWelcome({ adding = false } = {}) {
             </div>
           </fieldset>
           <button class="btn btn--primary btn--block" type="submit">Join our nest</button>
-          <p class="card__hint">Got a new phone? Join again with the same code and pick who you were.</p>
+          <p class="card__hint">${standalone ? 'Got an invite link or already set up a nest in your browser? Type that code here.' : 'Got a new phone? Join again with the same code and pick who you were.'}</p>
         </form>
+      </section>`;
+  app.innerHTML = `
+    <main class="welcome">
+      ${adding ? '<button class="btn btn--ghost" type="button" id="back">← Back to my nest</button>' : ''}
+      <header class="welcome__hero">
+        <span class="welcome__logo" aria-hidden="true">💞</span>
+        <h1 class="welcome__title">${adding ? 'Add another nest' : 'Sweet Nest'}</h1>
+        <p class="welcome__sub">${adding ? 'Start a new nest or join one with a code. Your other nests stay safe.' : 'A tiny place just for the two of you.'}</p>
+      </header>
+
+      ${gate ? `
+      <section class="card card--alert">
+        <h2>📲 First, open Sweet Nest from your Home Screen</h2>
+        <p class="card__hint">Your nest has to live in the Home Screen app. A nest made here in the browser stays here and won’t show up in the app.</p>
+        ${homeScreenSteps()}
+        ${hashCode ? `<h3>Your code</h3>${codeToCarry(hashCode, '🍬 Sugar')}` : ''}
       </section>
+      <details class="card more">
+        <summary>Use it in this browser instead</summary>
+        <p class="card__hint">Only if you’ll always use Sweet Nest from this browser.</p>
+        ${createCard}${joinCard}
+      </details>` : `${adding ? '' : installCard()}
+      ${standalone ? joinCard + createCard : createCard + joinCard}`}
       <p class="card__hint center">${LOCATION_NOTE}</p>
     </main>`;
 
   bindInstall(app);
+  bindCopyCode(app);
   app.querySelector('#back')?.addEventListener('click', () => {
     history.replaceState(null, '', location.pathname + location.search + '#/home');
     location.reload();
@@ -181,7 +250,10 @@ function renderCreated(code) {
         <button class="btn btn--primary btn--block" type="button" id="share">💌 Send the invite</button>
         <button class="btn btn--block" type="button" id="go">Go to our nest</button>
       </section>
+      ${inPhoneBrowser() ? browserWarning(code, 'a') : ''}
     </main>`;
+  bindCopyCode(app);
+  bindInstall(app);
   app.querySelector('#share').addEventListener('click', () => shareInvite(code));
   app.querySelector('#go').addEventListener('click', enterNest);
 }
@@ -381,6 +453,7 @@ function renderHome(view) {
   const unread = store.get().unread;
   const extra = love.homeCards();
   view.innerHTML = `
+    ${inPhoneBrowser() ? browserWarning(store.get().pair.code, me) : ''}
     <section class="card couple" aria-label="Us">
       ${personButton(me, 'You')}
       <span class="couple__heart ${link.isOnline() ? '' : 'couple__heart--away'}" aria-hidden="true">💞</span>
@@ -422,13 +495,14 @@ function renderHome(view) {
       <p class="card__hint">Takes one minute with the free ntfy app.</p>
       <a class="btn btn--primary btn--block" href="#/settings">Set up notifications</a>
     </section>`}
-    ${installCard()}`;
+    ${inPhoneBrowser() ? '' : installCard()}`;
 
   view.querySelectorAll('[data-edit]').forEach((b) => b.addEventListener('click', () => appApi.go('#/settings')));
   view.querySelectorAll('[data-buzz]').forEach((b) =>
     b.addEventListener('click', () => chat.sendBuzz(b.dataset.buzz))
   );
   bindInstall(view);
+  bindCopyCode(view);
   return love.bindHome(view);
 }
 

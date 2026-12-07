@@ -1,11 +1,30 @@
 // Direct phone-to-phone link using WebRTC (PeerJS).
 // The free public PeerJS server only introduces the two phones; messages go straight between them.
+//
+// How it stays steady:
+// - Both phones dial each other, so whoever opens the app connects straight away. If both calls get
+//   through, both phones keep the one Honey ("a") started and close the other, so they always agree.
+// - Heartbeats every few seconds. A connection that goes quiet, or whose network path fails, is dropped
+//   and redialled within seconds.
+// - Coming back to the app checks the connection is really alive before trusting it.
+// - Closing the app says goodbye, so the other phone knows at once.
+// - When the other phone is away, redials slow down (2s → 15s) to save battery and data.
 import * as store from './store.js';
 
 const PREFIX = 'sweetnest-v1-';
-const TICK_MS = 3000;
-const DEAD_AFTER_MS = 15000;
-const CONNECT_TIMEOUT_MS = 10000;
+const TICK_MS = 2000;
+const PING_MS = 2500;
+const DEAD_AFTER_MS = 9000;
+const PROBE_MS = 3000;
+const CONNECT_TIMEOUT_MS = 8000;
+const BACKOFF_MAX_MS = 15000;
+const TAKEN_GRACE_MS = 20000;
+const ICE_SERVERS = [
+  { urls: ['stun:stun.l.google.com:19302', 'stun:stun1.l.google.com:19302'] },
+  { urls: 'stun:stun.cloudflare.com:3478' },
+  // PeerJS's free relay, for networks that block direct connections (common on mobile data).
+  { urls: ['turn:eu-0.turn.peerjs.com:3478', 'turn:us-0.turn.peerjs.com:3478'], username: 'peerjs', credential: 'peerjsp' },
+];
 
 const handlers = {};
 const statusListeners = new Set();
@@ -15,9 +34,14 @@ let conn = null;
 let pending = null;
 let pendingAt = 0;
 let lastRx = 0;
+let lastPing = 0;
+let probeFrom = 0;
 let holdUntil = 0;
+let takenSince = 0;
+let dialFails = 0;
+let nextDialAt = 0;
 let timer = null;
-let status = 'connecting'; // connecting | online | offline | taken | broken
+let status = 'connecting'; // connecting | online | offline | taken | nonet | broken
 
 export function on(type, fn) {
   (handlers[type] ||= []).push(fn);
@@ -68,16 +92,30 @@ export function start() {
   makePeer();
   timer = setInterval(tick, TICK_MS);
   document.addEventListener('visibilitychange', () => {
-    if (!document.hidden) tick();
+    if (!document.hidden) wake();
   });
-  window.addEventListener('online', tick);
+  window.addEventListener('online', wake);
+  window.addEventListener('offline', () => setStatus('nonet'));
+  window.addEventListener('pagehide', () => send({ t: 'bye' }));
 }
 
 export function stop() {
   clearInterval(timer);
+  send({ t: 'bye' });
   try { conn?.close(); } catch { /* ignore */ }
   try { peer?.destroy(); } catch { /* ignore */ }
   peer = conn = pending = null;
+}
+
+// Back on screen or back online: dial now, and make sure a connection that looks open really is.
+function wake() {
+  dialFails = 0;
+  nextDialAt = 0;
+  if (conn?.open) {
+    probeFrom = Date.now();
+    send({ t: 'ping' });
+  }
+  tick();
 }
 
 function makePeer() {
@@ -86,13 +124,14 @@ function makePeer() {
   }
   const { mine, theirs } = ids();
   if (!conn?.open) setStatus('connecting');
-  const p = new window.Peer(mine, { debug: 0 });
+  const p = new window.Peer(mine, { debug: 0, config: { iceServers: ICE_SERVERS } });
   peer = p;
 
   p.on('open', () => {
     if (peer !== p) return;
+    takenSince = 0;
     if (!conn?.open) setStatus('offline');
-    tryConnect();
+    dial();
   });
 
   p.on('connection', (c) => {
@@ -101,7 +140,7 @@ function makePeer() {
       c.close();
       return;
     }
-    adopt(c);
+    adopt(c, store.them());
   });
 
   p.on('disconnected', () => {
@@ -112,13 +151,18 @@ function makePeer() {
   p.on('error', (err) => {
     if (peer !== p) return;
     if (err.type === 'peer-unavailable') {
-      pending = null; // the other phone isn't open right now
+      // The other phone isn't open right now. Try again later, a bit slower each time.
+      pending = null;
+      dialFails++;
+      nextDialAt = Date.now() + Math.min(TICK_MS * 2 ** Math.min(dialFails - 1, 3), BACKOFF_MAX_MS);
       return;
     }
     if (err.type === 'unavailable-id') {
-      // This nest is already open in another tab, or the server still remembers us. Wait, then retry.
-      holdUntil = Date.now() + 8000;
-      setStatus('taken');
+      // Usually the server still remembers this phone from a moment ago. Wait and retry;
+      // only say "open somewhere else" if it keeps happening.
+      takenSince ||= Date.now();
+      holdUntil = Date.now() + 5000;
+      setStatus(Date.now() - takenSince > TAKEN_GRACE_MS ? 'taken' : 'connecting');
       return;
     }
     console.warn('link error', err.type);
@@ -126,46 +170,75 @@ function makePeer() {
 }
 
 function tick() {
-  if (Date.now() < holdUntil) return;
+  const now = Date.now();
+  if (!navigator.onLine) {
+    setStatus('nonet');
+    return;
+  }
+  if (status === 'nonet') setStatus(conn?.open ? 'online' : 'connecting');
+  if (now < holdUntil) return;
   if (!peer || peer.destroyed) {
     makePeer();
     return;
   }
   if (peer.disconnected) {
     try { peer.reconnect(); } catch { makePeer(); }
-    return;
+    // An open phone-to-phone connection keeps working even while the server link is down.
+    if (!conn?.open) return;
   }
   if (conn?.open) {
-    send({ t: 'ping' });
-    if (Date.now() - lastRx > DEAD_AFTER_MS) drop(conn);
+    if (now - lastPing >= PING_MS) {
+      lastPing = now;
+      send({ t: 'ping' });
+    }
+    const quiet = now - lastRx > DEAD_AFTER_MS;
+    const probeFailed = probeFrom && now - probeFrom > PROBE_MS && lastRx < probeFrom;
+    if (quiet || probeFailed) drop(conn);
   } else {
-    tryConnect();
+    dial();
   }
 }
 
-// Only "a" dials; "b" waits for the call. That avoids two crossing connections.
-function tryConnect() {
-  if (store.me() !== 'a') return;
+function dial() {
+  const now = Date.now();
   if (!peer || !peer.open || peer.disconnected) return;
   if (conn?.open) return;
-  if (pending && Date.now() - pendingAt < CONNECT_TIMEOUT_MS) return;
+  if (pending) {
+    if (now - pendingAt < CONNECT_TIMEOUT_MS) return;
+    try { pending.close(); } catch { /* ignore */ }
+    pending = null;
+  }
+  if (now < nextDialAt) return;
   const c = peer.connect(ids().theirs, { reliable: true, serialization: 'json' });
   if (!c) return;
   pending = c;
-  pendingAt = Date.now();
-  adopt(c);
+  pendingAt = now;
+  adopt(c, store.me());
 }
 
-function adopt(c) {
+// When two connections are open at once, both phones keep the one Honey ("a") started.
+const preferred = (x, y) => (x.startedBy === 'a' ? x : y.startedBy === 'a' ? y : y);
+
+function adopt(c, startedBy) {
+  c.startedBy = startedBy;
   c.on('open', () => {
-    if (conn && conn !== c) {
+    if (pending === c) pending = null;
+    if (conn && conn !== c && conn.open) {
+      if (preferred(conn, c) === conn) {
+        try { c.close(); } catch { /* ignore */ }
+        return;
+      }
       const old = conn;
       conn = null;
       try { old.close(); } catch { /* ignore */ }
     }
     conn = c;
-    if (pending === c) pending = null;
     lastRx = Date.now();
+    lastPing = 0;
+    probeFrom = 0;
+    dialFails = 0;
+    nextDialAt = 0;
+    watchNetworkPath(c);
     setStatus('online');
     emit('_open', {});
   });
@@ -173,20 +246,45 @@ function adopt(c) {
     if (c !== conn) return;
     lastRx = Date.now();
     if (!d || typeof d !== 'object' || typeof d.t !== 'string') return;
-    if (d.t === 'ping') return;
+    if (d.t === 'ping') {
+      send({ t: 'pong' });
+      return;
+    }
+    if (d.t === 'pong') return;
+    if (d.t === 'bye') {
+      drop(c);
+      return;
+    }
     emit(d.t, d);
   });
   c.on('close', () => drop(c));
   c.on('error', () => drop(c));
 }
 
+// The browser tells us when the network path between the phones breaks; react before heartbeats would.
+function watchNetworkPath(c) {
+  const pc = c.peerConnection;
+  if (!pc) return;
+  pc.addEventListener('iceconnectionstatechange', () => {
+    const st = pc.iceConnectionState;
+    if (st === 'failed' || st === 'closed') drop(c);
+    else if (st === 'disconnected') {
+      setTimeout(() => {
+        if (pc.iceConnectionState === 'disconnected') drop(c);
+      }, 3000);
+    }
+  });
+}
+
 function drop(c) {
   if (pending === c) pending = null;
   if (conn === c) {
     conn = null;
+    probeFrom = 0;
     store.update((s) => { s.lastSeen = Date.now(); });
-    setStatus(peer && peer.open && !peer.disconnected ? 'offline' : 'connecting');
+    setStatus(!navigator.onLine ? 'nonet' : peer && peer.open && !peer.disconnected ? 'offline' : 'connecting');
     emit('_close', {});
+    nextDialAt = 0; // redial straight away; it may have been a blip
   }
   try { c.close(); } catch { /* ignore */ }
 }

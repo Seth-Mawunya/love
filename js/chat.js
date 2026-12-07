@@ -19,11 +19,17 @@ let typingTimer = null;
 let lastTypingSent = 0;
 let onTyping = null;
 let flushing = false;
+// When each waiting message last went out on the current connection. A message the other phone hasn't
+// confirmed goes again after a few seconds (photos and voice notes wait longer: they take a while to arrive).
+const sentAt = new Map();
+const RETRY_MS = 6000;
+const MEDIA_RETRY_MS = 30000;
 
 export function init(appApi) {
   api = appApi;
   link.on('_open', () => {
     media.dropPartial();
+    sentAt.clear(); // a new connection: send everything still waiting
     flush();
     sendMyReactions();
   });
@@ -31,9 +37,11 @@ export function init(appApi) {
   link.on('mchunk', (p) => media.onPiece(p, () => {}));
   link.on('ack', (d) => {
     const ids = new Set(d.ids || []);
+    ids.forEach((id) => sentAt.delete(id));
     store.update((s) => s.messages.forEach((m) => { if (ids.has(m.id)) m.st = 'sent'; }));
   });
   link.on('typing', () => onTyping?.());
+  setInterval(flush, 3000);
   link.on('react', (d) => applyReactions([[d.id, d.e]]));
   link.on('reacts', (d) => Array.isArray(d.list) && applyReactions(d.list));
 }
@@ -114,8 +122,11 @@ async function flush() {
   flushing = true;
   try {
     const me = store.me();
-    const q = store.get().messages.filter((m) => m.from === me && m.st === 'queued');
+    const now = Date.now();
+    const due = (m) => now - (sentAt.get(m.id) || 0) >= (m.media ? MEDIA_RETRY_MS : RETRY_MS);
+    const q = store.get().messages.filter((m) => m.from === me && m.st === 'queued' && due(m));
     if (!q.length) return;
+    q.forEach((m) => sentAt.set(m.id, now));
     for (const m of q) {
       if (!m.media) continue;
       const data = await media.get(m.media);

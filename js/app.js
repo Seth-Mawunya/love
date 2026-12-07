@@ -400,8 +400,9 @@ function renderStatus(s) {
     online: ['pill--online', 'Together now'],
     offline: ['pill--away', `${them} is away`],
     connecting: ['pill--wait', 'Connecting…'],
-    taken: ['pill--wait', 'Open somewhere else'],
-    broken: ['pill--wait', 'No internet?'],
+    taken: ['pill--wait', 'Open on another screen?'],
+    nonet: ['pill--wait', 'No internet'],
+    broken: ['pill--wait', 'Can’t reach the link — reload'],
   };
   const [cls, label] = map[s] || map.connecting;
   el.className = 'pill ' + cls;

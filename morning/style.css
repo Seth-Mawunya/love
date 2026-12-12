@@ -852,3 +852,14 @@ body:has(.yt.is-shown) #stage { scroll-padding-bottom: 260px; }
 @keyframes vnIn { from { opacity: 0; transform: translateY(18px) scale(0.92); } }
 @keyframes wave { 0%, 100% { transform: scaleY(0.45); } 50% { transform: scaleY(1); } }
 @media (prefers-reduced-motion: reduce) { .cam__grain, .cam__rec { animation: none; } }
+
+/* the runaway No button (must beat .btn's position and .choice's entrance animation) */
+.btn.runaway {
+  position: fixed; z-index: 30; margin: 0;
+  animation: none;
+  scale: var(--shrink, 1);
+  transition: left 0.28s cubic-bezier(0.2, 0.9, 0.3, 1.3), top 0.28s cubic-bezier(0.2, 0.9, 0.3, 1.3), scale 0.3s ease;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+}
+.btn.runaway.is-surrender { animation: pulse 1.4s ease-in-out infinite; }
+@media (prefers-reduced-motion: reduce) { .btn.runaway { transition: none; } }

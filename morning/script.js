@@ -772,13 +772,39 @@
   /* ---------- 5. quiz ---------- */
   function makeRunaway(btn, choices, answer) {
     const dodges = (answer.dodges || [
-      'No', 'Are you sure? 🤨', 'Think again', 'Wrong button', 'Nope 🙅‍♀️',
+      'Are you sure? 🤨', 'Think again', 'Wrong button', 'Nope 🙅‍♀️',
       'Try the other one', 'Not allowed', "Can't catch me 😜", 'Just press YES',
     ]).map(fill);
+    const pleads = (answer.pleads || ['Ehn?? 🤨', 'Chef is crying 😭', 'Try the big button 👉🏾']).map(fill);
+    const giveUpAt = answer.giveUpAfter || 8;
+    const reaction = choices.parentElement.querySelector('.reaction');
+    const yes = choices.querySelector('.choice');
     let k = 0;
     let last = 0;
+    let surrendered = false;
+
+    const say = (text) => {
+      if (!reaction) return;
+      reaction.textContent = text;
+      reaction.classList.remove('pop');
+      void reaction.offsetWidth;
+      reaction.classList.add('pop');
+    };
+    const pressure = () => {
+      if (!yes) return;
+      yes.style.setProperty('--grow', Math.min(1 + k * 0.08, 1.55));
+      yes.classList.remove('wiggle');
+      void yes.offsetWidth;
+      yes.classList.add('wiggle');
+    };
+
     const run = (e) => {
       if (e) { e.preventDefault(); e.stopPropagation(); }
+      if (surrendered) {
+        // the No button is a YES now; ignore the rest of the tap that made it give up
+        if (performance.now() - last > 600 && e && e.type === 'click') yes?.click();
+        return;
+      }
       if (performance.now() - last < 350) return; // one tap = one jump
       last = performance.now();
       if (btn.parentElement !== document.body) {
@@ -791,22 +817,45 @@
       }
       k++;
       const [ox, oy] = center(btn);
-      floatText(ox, oy, pick(['💨', '😜', '🏃🏾‍♀️', 'nope!']));
-      btn.textContent = dodges[k % dodges.length];
+      buzz(15);
+
+      if (k >= giveUpAt) {
+        // No gives up and becomes another YES
+        surrendered = true;
+        btn.textContent = fill(answer.surrender || 'Okay fine… YES ❤️');
+        btn.classList.add('is-surrender');
+        btn.style.removeProperty('--shrink');
+        const rb = btn.getBoundingClientRect();
+        btn.style.left = `${Math.max(12, (innerWidth - rb.width) / 2)}px`;
+        btn.style.top = `${Math.min(innerHeight - rb.height - 90, oy + 40)}px`;
+        say(fill(answer.surrenderLine || 'See? Even the No button loves me 😌'));
+        sfx.chime();
+        sfx.sparkle();
+        burst(ox, oy, ['❤️', '💖', '😌', '✨']);
+        pressure();
+        return;
+      }
+
+      floatText(ox, oy, pick(['💨', '😜', '🏃🏾‍♀️', 'nope!', '😭', '🙅🏾‍♀️']));
+      btn.textContent = dodges[(k - 1) % dodges.length];
+      btn.style.setProperty('--shrink', Math.max(0.6, 1 - k * 0.05).toFixed(2));
+      // jump somewhere new, never on top of the YES button
       const pad = 12;
-      const x = rand(pad, Math.max(pad, innerWidth - btn.offsetWidth - pad));
-      const y = rand(70, Math.max(70, innerHeight - btn.offsetHeight - 70));
+      const yr = yes ? yes.getBoundingClientRect() : null;
+      let x = 0;
+      let y = 0;
+      for (let tries = 0; tries < 12; tries++) {
+        x = rand(pad, Math.max(pad, innerWidth - btn.offsetWidth - pad));
+        y = rand(80, Math.max(80, innerHeight - btn.offsetHeight - 90));
+        const clear = !yr || x + btn.offsetWidth < yr.left - 8 || x > yr.right + 8 || y + btn.offsetHeight < yr.top - 8 || y > yr.bottom + 8;
+        if (clear && Math.hypot(x - ox, y - oy) > 90) break;
+      }
       btn.style.left = `${x}px`;
       btn.style.top = `${y}px`;
-      const yes = choices.querySelector('.choice');
-      if (yes) {
-        yes.style.setProperty('--grow', Math.min(1 + k * 0.1, 1.6));
-        yes.classList.remove('wiggle');
-        void yes.offsetWidth;
-        yes.classList.add('wiggle');
-      }
+      say(pleads[(k - 1) % pleads.length]);
+      pressure();
       sfx.boing();
-      buzz(15);
+      if (k % 3 === 0) sfx.wrong(); // sad trombone
     };
     btn.addEventListener('pointerenter', (e) => { if (e.pointerType === 'mouse') run(e); });
     btn.addEventListener('pointerdown', run);

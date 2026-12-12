@@ -170,7 +170,26 @@ window.MORNING = {
       q: "Final question. Do you love your Chef?",
       answers: [
         { label: "YES ❤️", reply: "I knew it. 😌 I love you too, Lovie.", burst: ["❤️", "💖", "💘", "🍛"] },
-        { label: "No", runaway: true },
+        {
+          label: "No",
+          runaway: true,
+          // what the No button says each time it escapes
+          dodges: ["Are you sure? 🤨", "Think again", "Wrong button", "Nope 🙅🏾‍♀️", "Can't catch me 😜", "Not today", "Try the other one", "Still no??"],
+          // what Chef says under the question each time she tries
+          pleads: [
+            "Ehn?? 🤨 Customer, read the question again.",
+            "Chef is crying in the kitchen 😭🍛",
+            "You said “I love you too baby”. I have receipts 📸",
+            "The button is shy. It doesn't want to be pressed 🙈",
+            "Eeeiii! After all the jollof?? 😩",
+            "Sleeping beauty, wake up and press YES 😴",
+            "Even the pepper loves me more than this button 🌶️",
+            "Okay now you're just playing with me 😂",
+          ],
+          giveUpAfter: 8,
+          surrender: "Okay fine… YES ❤️",
+          surrenderLine: "See? Even the No button loves me 😌",
+        },
       ],
     },
   ],

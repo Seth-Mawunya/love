@@ -1,6 +1,7 @@
 /* Good-morning surprise.
-   The story: gate → news → loading → quiz → letter → countdown → reveal.
-   All the words, photos and the song come from config.js. */
+   The story: gate → news → loading → wrapped → quiz → game → titles → letter → countdown → reveal.
+   All the words, photos and the song come from config.js.
+   Every sound is made on the fly with Web Audio, so there are no extra files. */
 (() => {
   'use strict';
 
@@ -22,19 +23,47 @@
     .replaceAll('{me}', C.yourName || 'me')
     .replaceAll('{time}', timeNow());
   const t = (s) => esc(fill(s));
+  const center = (el) => { const r = el.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; };
 
-  /* ---------- sound effects, made on the fly (no files) ---------- */
+  /* =====================================================================
+     SOUND KIT — synthesised, through one master volume with a little reverb
+     ===================================================================== */
   const sfx = (() => {
     let ctx = null;
-    const on = () => ctx && C.soundEffects !== false;
+    let master = null;
+    let wet = null;
+    let muted = false;
+    let pad = null;
+    const on = () => ctx && !muted && C.soundEffects !== false;
+
+    function impulse(sec = 2.2, decay = 2.6) {
+      const len = Math.floor(ctx.sampleRate * sec);
+      const buf = ctx.createBuffer(2, len, ctx.sampleRate);
+      for (let ch = 0; ch < 2; ch++) {
+        const d = buf.getChannelData(ch);
+        for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / len, decay);
+      }
+      return buf;
+    }
     function init() {
-      if (ctx) return;
+      if (ctx) { if (ctx.state === 'suspended') ctx.resume(); return; }
       const AC = window.AudioContext || window.webkitAudioContext;
       if (!AC) return;
       ctx = new AC();
+      const comp = ctx.createDynamicsCompressor();
+      master = ctx.createGain();
+      master.gain.value = 0.9;
+      master.connect(comp).connect(ctx.destination);
+      const verb = ctx.createConvolver();
+      verb.buffer = impulse();
+      wet = ctx.createGain();
+      wet.gain.value = 0.35;
+      wet.connect(verb).connect(master);
       if (ctx.state === 'suspended') ctx.resume();
     }
-    function tone(freq, dur, { type = 'sine', vol = 0.15, at = 0, slide = 0 } = {}) {
+    const out = (node, reverb) => { node.connect(master); if (reverb) node.connect(wet); };
+
+    function tone(freq, dur, { type = 'sine', vol = 0.15, at = 0, slide = 0, attack = 0.01, reverb = false, vibrato = 0 } = {}) {
       if (!on()) return;
       const t0 = ctx.currentTime + at;
       const o = ctx.createOscillator();
@@ -42,78 +71,214 @@
       o.type = type;
       o.frequency.setValueAtTime(freq, t0);
       if (slide) o.frequency.exponentialRampToValueAtTime(Math.max(20, freq + slide), t0 + dur);
+      if (vibrato) {
+        const l = ctx.createOscillator();
+        const lg = ctx.createGain();
+        l.frequency.value = 6;
+        lg.gain.value = vibrato;
+        l.connect(lg).connect(o.frequency);
+        l.start(t0);
+        l.stop(t0 + dur + 0.1);
+      }
       g.gain.setValueAtTime(0.0001, t0);
-      g.gain.exponentialRampToValueAtTime(vol, t0 + 0.01);
+      g.gain.exponentialRampToValueAtTime(vol, t0 + attack);
       g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
-      o.connect(g).connect(ctx.destination);
+      o.connect(g);
+      out(g, reverb);
       o.start(t0);
       o.stop(t0 + dur + 0.05);
     }
-    function noise(dur, vol = 0.1) {
+    function noise(dur, { vol = 0.1, at = 0, type = 'lowpass', freq = 8000, to = 0, q = 1, attack = 0.005, reverb = false } = {}) {
       if (!on()) return;
-      const len = Math.floor(ctx.sampleRate * dur);
+      const t0 = ctx.currentTime + at;
+      const len = Math.max(1, Math.floor(ctx.sampleRate * dur));
       const buf = ctx.createBuffer(1, len, ctx.sampleRate);
       const d = buf.getChannelData(0);
-      for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / len);
+      for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
       const src = ctx.createBufferSource();
-      const g = ctx.createGain();
-      g.gain.value = vol;
       src.buffer = buf;
-      src.connect(g).connect(ctx.destination);
-      src.start();
+      const f = ctx.createBiquadFilter();
+      f.type = type;
+      f.Q.value = q;
+      f.frequency.setValueAtTime(freq, t0);
+      if (to) f.frequency.exponentialRampToValueAtTime(to, t0 + dur);
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.0001, t0);
+      g.gain.exponentialRampToValueAtTime(vol, t0 + attack);
+      g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+      src.connect(f).connect(g);
+      out(g, reverb);
+      src.start(t0);
+      src.stop(t0 + dur + 0.05);
     }
+    const notes = (list, step, opts) => list.forEach((f, i) => tone(f, opts.dur || 0.5, { ...opts, at: (opts.at || 0) + i * step }));
+
+    // a soft dreamy chord under the night scenes; it fades out when her song starts
+    function padStart() {
+      if (!on() || pad) return;
+      const now = ctx.currentTime;
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.0001, now);
+      g.gain.exponentialRampToValueAtTime(0.045, now + 4);
+      const f = ctx.createBiquadFilter();
+      f.type = 'lowpass';
+      f.frequency.value = 900;
+      f.connect(g);
+      out(g, true);
+      const oscs = [130.81, 196, 261.63, 329.63, 392].map((fr, i) => {
+        const o = ctx.createOscillator();
+        o.type = i % 2 ? 'triangle' : 'sine';
+        o.frequency.value = fr;
+        o.detune.value = rand(-8, 8);
+        o.connect(f);
+        o.start();
+        return o;
+      });
+      const lfo = ctx.createOscillator();
+      const lg = ctx.createGain();
+      lfo.frequency.value = 0.07;
+      lg.gain.value = 400;
+      lfo.connect(lg).connect(f.frequency);
+      lfo.start();
+      pad = { g, oscs: [...oscs, lfo] };
+    }
+    function padStop(sec = 3) {
+      if (!pad || !ctx) return;
+      const { g, oscs } = pad;
+      pad = null;
+      const now = ctx.currentTime;
+      g.gain.cancelScheduledValues(now);
+      g.gain.setValueAtTime(Math.max(g.gain.value, 0.0001), now);
+      g.gain.exponentialRampToValueAtTime(0.0001, now + sec);
+      oscs.forEach((o) => o.stop(now + sec + 0.1));
+    }
+    function setMuted(m) {
+      muted = m;
+      if (master) master.gain.setTargetAtTime(m ? 0 : 0.9, ctx.currentTime, 0.05);
+    }
+
     return {
-      init,
-      tick: () => tone(1700 + Math.random() * 500, 0.02, { type: 'square', vol: 0.02 }),
+      init, padStart, padStop, setMuted,
+      get muted() { return muted; },
+      tap: () => tone(rand(720, 900), 0.07, { vol: 0.05, slide: 320 }),
+      tick: () => tone(1700 + Math.random() * 500, 0.02, { type: 'square', vol: 0.018 }),
+      scribble: () => noise(0.05, { vol: 0.035, type: 'bandpass', freq: rand(2500, 4500), q: 2 }),
+      blip: (k = 0) => tone(560 + k * 45, 0.08, { type: 'triangle', vol: 0.06 }),
       pop: () => tone(520, 0.12, { type: 'triangle', vol: 0.12, slide: 420 }),
-      boing: () => tone(300, 0.25, { type: 'triangle', vol: 0.1, slide: 600 }),
-      sting: () => {
-        tone(392, 0.16, { type: 'sawtooth', vol: 0.06 });
-        tone(392, 0.16, { type: 'sawtooth', vol: 0.06, at: 0.19 });
-        tone(523, 0.55, { type: 'sawtooth', vol: 0.07, at: 0.38 });
+      boing: () => tone(240, 0.32, { type: 'triangle', vol: 0.1, slide: 720, vibrato: 30 }),
+      whoosh: () => noise(0.6, { vol: 0.08, type: 'bandpass', freq: 280, to: 3600, q: 0.8, attack: 0.25 }),
+      vroom: () => {
+        tone(70, 1.2, { type: 'sawtooth', vol: 0.07, slide: 170, vibrato: 14, attack: 0.08 });
+        noise(1.1, { vol: 0.05, type: 'lowpass', freq: 400, to: 1600, attack: 0.1 });
       },
-      glitch: () => { noise(0.4, 0.09); tone(90, 0.35, { type: 'square', vol: 0.07 }); },
+      printer: () => { for (let i = 0; i < 16; i++) noise(0.03, { vol: 0.045, type: 'bandpass', freq: 3200, q: 3, at: i * 0.055 }); },
+      sting: () => {
+        tone(392, 0.16, { type: 'sawtooth', vol: 0.06, reverb: true });
+        tone(392, 0.16, { type: 'sawtooth', vol: 0.06, at: 0.19, reverb: true });
+        tone(523, 0.6, { type: 'sawtooth', vol: 0.07, at: 0.38, reverb: true });
+        noise(0.7, { vol: 0.05, type: 'highpass', freq: 6000, at: 0.38 });
+      },
+      siren: () => { for (let i = 0; i < 4; i++) tone(i % 2 ? 620 : 880, 0.32, { type: 'square', vol: 0.035, at: i * 0.33 }); },
+      glitch: () => {
+        noise(0.4, { vol: 0.09 });
+        tone(90, 0.35, { type: 'square', vol: 0.07 });
+        tone(1200, 0.2, { type: 'square', vol: 0.03, slide: -900, at: 0.1 });
+      },
+      alarm: () => [0, 0.22, 0.44].forEach((at) => tone(980, 0.14, { type: 'square', vol: 0.05, at })),
       beep: () => tone(880, 0.2, { vol: 0.18 }),
-      boom: () => { tone(120, 1.4, { vol: 0.35, slide: -80 }); noise(0.7, 0.07); },
-      chime: () => [523, 659, 784, 1047].forEach((f, i) => tone(f, 0.6, { type: 'triangle', vol: 0.07, at: i * 0.09 })),
+      go: () => notes([784, 1568], 0.1, { type: 'square', vol: 0.05, dur: 0.35 }),
+      heartbeat: () => { tone(62, 0.2, { vol: 0.45, slide: -20 }); tone(56, 0.22, { vol: 0.32, slide: -20, at: 0.22 }); },
+      riser: (sec = 1.4) => {
+        noise(sec, { vol: 0.12, type: 'bandpass', freq: 200, to: 6000, q: 1, attack: sec * 0.9 });
+        tone(200, sec, { type: 'sawtooth', vol: 0.04, slide: 1000, attack: sec * 0.9 });
+      },
+      boom: () => {
+        tone(120, 1.7, { vol: 0.4, slide: -85, reverb: true });
+        noise(1, { vol: 0.1, type: 'lowpass', freq: 1200, to: 100, reverb: true });
+      },
+      chime: () => notes([523, 659, 784, 1047], 0.09, { type: 'triangle', vol: 0.07, dur: 0.7, reverb: true }),
+      sparkle: () => { for (let i = 0; i < 6; i++) tone(rand(1800, 3200), 0.25, { vol: 0.03, at: i * 0.06, reverb: true }); },
+      correct: () => notes([659, 784, 1047, 1319], 0.08, { type: 'triangle', vol: 0.09, dur: 0.5, reverb: true }),
+      wrong: () => [392, 370, 349, 330].forEach((f, i) => tone(f, i === 3 ? 0.75 : 0.28, { type: 'sawtooth', vol: 0.05, at: i * 0.3, vibrato: i === 3 ? 8 : 0 })),
+      fanfare: () => {
+        [[523, 0], [659, 0.12], [784, 0.24], [1047, 0.4]].forEach(([f, at]) => {
+          const dur = at === 0.4 ? 1.1 : 0.2;
+          tone(f, dur, { type: 'sawtooth', vol: 0.05, at, reverb: true });
+          tone(f * 1.005, dur, { type: 'square', vol: 0.02, at, reverb: true });
+        });
+      },
+      ding: (k = 0) => {
+        const f = 880 * Math.pow(2, k / 12);
+        tone(f, 0.9, { vol: 0.08, reverb: true });
+        tone(f * 2, 0.4, { vol: 0.02 });
+      },
+      stamp: () => { tone(90, 0.28, { vol: 0.45, slide: -40 }); noise(0.2, { vol: 0.15, type: 'lowpass', freq: 900 }); },
+      shutter: () => {
+        noise(0.04, { vol: 0.12, type: 'highpass', freq: 2500 });
+        noise(0.05, { vol: 0.1, type: 'highpass', freq: 1800, at: 0.07 });
+      },
+      coin: () => { tone(988, 0.07, { type: 'square', vol: 0.04 }); tone(1319, 0.18, { type: 'square', vol: 0.04, at: 0.07 }); },
+      sizzle: () => noise(0.45, { vol: 0.08, type: 'highpass', freq: 4000, attack: 0.02 }),
+      drumroll: (sec = 1.2) => {
+        const n = Math.floor(sec / 0.045);
+        for (let i = 0; i < n; i++) noise(0.04, { vol: 0.03 + 0.06 * (i / n), type: 'bandpass', freq: 180, q: 1.5, at: i * 0.045 });
+      },
+      paper: () => {
+        noise(0.25, { vol: 0.05, type: 'bandpass', freq: 1800, q: 0.7 });
+        noise(0.2, { vol: 0.04, type: 'bandpass', freq: 2600, q: 0.7, at: 0.18 });
+      },
     };
   })();
 
-  /* ---------- helpers ---------- */
-  async function type(el, text, speed = 34) {
-    el.classList.add('typing');
-    if (reduce) {
-      el.textContent = text;
-    } else {
-      el.textContent = '';
-      const chars = Array.from(text);
-      for (let i = 0; i < chars.length; i++) {
-        el.textContent += chars[i];
-        if (i % 2 === 0 && chars[i] !== ' ') sfx.tick();
-        await sleep(/[.,!?…:]/.test(chars[i]) ? speed * 6 : speed);
-      }
-    }
-    el.classList.remove('typing');
-  }
-
-  const tap = (btn) => new Promise((resolve) => {
-    btn.addEventListener('click', () => { sfx.pop(); buzz(20); resolve(); }, { once: true });
-  });
-
-  async function show(html, cls) {
-    const old = stage.firstElementChild;
-    if (old) {
-      old.classList.add('is-leaving');
-      await sleep(reduce ? 50 : 420);
-    }
-    stage.innerHTML = `<section class="scene ${cls}">${html}</section>`;
-    stage.scrollTop = 0;
-    return stage.firstElementChild;
-  }
-
-  function burst(x, y, glyphs) {
+  /* =====================================================================
+     MOTION HELPERS
+     ===================================================================== */
+  function wipe() {
     if (reduce) return;
-    for (let i = 0; i < 18; i++) {
+    const w = document.createElement('div');
+    w.className = 'wipe';
+    w.setAttribute('aria-hidden', 'true');
+    w.addEventListener('animationend', () => w.remove());
+    document.body.append(w);
+  }
+
+  function splitWords(el) {
+    if (reduce) return;
+    const words = el.textContent.split(/\s+/).filter(Boolean);
+    el.setAttribute('aria-label', el.textContent);
+    el.innerHTML = words.map((w, i) => `<span class="w" aria-hidden="true" style="--i:${i}">${esc(w)}</span>`).join(' ');
+  }
+
+  function screenFlash(color = '#fff', strength = 1) {
+    if (reduce) return;
+    const f = document.createElement('div');
+    f.className = 'screenflash';
+    f.style.setProperty('--col', color);
+    f.style.setProperty('--max', strength);
+    f.addEventListener('animationend', () => f.remove());
+    document.body.append(f);
+  }
+
+  function shake(el = stage) {
+    if (reduce) return;
+    el.classList.remove('shaking');
+    void el.offsetWidth;
+    el.classList.add('shaking');
+  }
+
+  function floatText(x, y, text, cls = '') {
+    const f = document.createElement('span');
+    f.className = `floattext ${cls}`;
+    f.textContent = text;
+    f.style.left = `${x}px`;
+    f.style.top = `${y}px`;
+    f.addEventListener('animationend', () => f.remove());
+    fx.append(f);
+  }
+
+  function burst(x, y, glyphs, count = 18) {
+    if (reduce) return;
+    for (let i = 0; i < count; i++) {
       const b = document.createElement('span');
       const ang = rand(0, Math.PI * 2);
       const dist = rand(70, 180);
@@ -125,10 +290,10 @@
     }
   }
 
-  function confetti() {
+  function confetti(n = 150) {
     if (reduce) return;
     const cols = ['#ff6f9f', '#ffb54d', '#b68cff', '#ffffff', '#ffd9e6'];
-    for (let i = 0; i < 150; i++) {
+    for (let i = 0; i < n; i++) {
       const c = document.createElement('i');
       c.className = 'confetti';
       c.style.cssText = `left:${rand(0, 100)}vw;--col:${pick(cols)};--d:${rand(2.8, 5.5)}s;--delay:${rand(0, 0.9)}s;--dx:${rand(-140, 140)}px;--w:${rand(6, 10)}px`;
@@ -151,6 +316,90 @@
     }, 450);
   }
 
+  // every tap anywhere: a ripple, plus a soft click when it isn't a button (buttons have their own sounds)
+  document.addEventListener('pointerdown', (e) => {
+    const onControl = e.target.closest('button, .food');
+    if (!onControl) sfx.tap();
+    if (reduce) return;
+    const r = document.createElement('span');
+    r.className = 'ripple';
+    r.style.left = `${e.clientX}px`;
+    r.style.top = `${e.clientY}px`;
+    r.addEventListener('animationend', () => r.remove());
+    fx.append(r);
+  }, { capture: true, passive: true });
+
+  /* ---------- helpers ---------- */
+  async function type(el, text, speed = 34, sound = 'tick') {
+    el.classList.add('typing');
+    if (reduce) {
+      el.textContent = text;
+    } else {
+      el.textContent = '';
+      const chars = Array.from(text);
+      for (let i = 0; i < chars.length; i++) {
+        el.textContent += chars[i];
+        if (i % 2 === 0 && chars[i] !== ' ') sfx[sound]();
+        await sleep(/[.,!?…:]/.test(chars[i]) ? speed * 6 : speed);
+      }
+    }
+    el.classList.remove('typing');
+  }
+
+  const tap = (btn) => new Promise((resolve) => {
+    btn.addEventListener('click', () => {
+      sfx.pop();
+      buzz(20);
+      const [x, y] = center(btn);
+      burst(x, y, ['✨', '💖'], 8);
+      resolve();
+    }, { once: true });
+  });
+
+  async function show(html, cls) {
+    const old = stage.firstElementChild;
+    if (old) {
+      sfx.whoosh();
+      wipe();
+      old.classList.add('is-leaving');
+      await sleep(reduce ? 50 : 420);
+    }
+    stage.innerHTML = `<section class="scene ${cls}">${html}</section>`;
+    stage.scrollTop = 0;
+    const s = stage.firstElementChild;
+    s.querySelectorAll('.title').forEach(splitWords);
+    return s;
+  }
+
+  /* ---------- sky: drifting glow orbs ---------- */
+  const orbs = $('.orbs');
+  if (orbs && !reduce) {
+    for (let i = 0; i < 9; i++) {
+      const o = document.createElement('i');
+      o.style.cssText = `left:${rand(-10, 90)}%;top:${rand(0, 90)}%;--sz:${rand(60, 180)}px;--d:${rand(14, 26)}s;--dx:${rand(-60, 60)}px;--dy:${rand(-80, 40)}px;--c:${pick(['#ff6f9f', '#b68cff', '#ffb54d'])}`;
+      orbs.append(o);
+    }
+  }
+
+  /* ---------- mute button (appears after her first tap) ---------- */
+  function addMute() {
+    if ($('.mute')) return;
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'mute';
+    const sync = () => {
+      b.textContent = sfx.muted ? '🔇' : '🔊';
+      b.setAttribute('aria-label', sfx.muted ? 'Turn sound on' : 'Turn sound off');
+    };
+    b.addEventListener('click', () => {
+      sfx.setMuted(!sfx.muted);
+      audio.muted = sfx.muted;
+      sync();
+    });
+    sync();
+    document.body.append(b);
+  }
+
   /* ---------- photos ---------- */
   const loadImg = (src) => new Promise((r) => {
     const img = new Image();
@@ -164,6 +413,8 @@
   };
 
   function openPhoto(p) {
+    sfx.shutter();
+    sfx.whoosh();
     const box = document.createElement('div');
     box.className = 'lightbox';
     box.setAttribute('role', 'dialog');
@@ -173,7 +424,7 @@
       <img src="${esc(p.src)}" alt="${t(p.caption || '')}">
       ${p.caption ? `<p>${t(p.caption)}</p>` : ''}
       <button class="btn btn--ghost" type="button" aria-label="Close">✕</button>`;
-    const close = () => { box.remove(); removeEventListener('keydown', onKey); };
+    const close = () => { sfx.pop(); box.remove(); removeEventListener('keydown', onKey); };
     const onKey = (e) => { if (e.key === 'Escape') close(); };
     box.addEventListener('click', close);
     addEventListener('keydown', onKey);
@@ -194,9 +445,9 @@
     if (p && p.then) {
       p.then(() => {
         audio.pause();
-        audio.muted = false;
+        audio.muted = sfx.muted;
         try { audio.currentTime = song.start || 0; } catch (_) { /* not loaded yet */ }
-      }).catch(() => { audio.muted = false; });
+      }).catch(() => { audio.muted = sfx.muted; });
     }
   }
   audio.addEventListener('error', () => {
@@ -208,7 +459,7 @@
   function fadeIn(ms = 4000) {
     const t0 = performance.now();
     const step = (now) => {
-      const k = Math.min(1, (now - t0) / ms);
+      const k = Math.max(0, Math.min(1, (now - t0) / ms));
       audio.volume = k;
       if (k < 1 && !audio.paused) requestAnimationFrame(step);
     };
@@ -219,7 +470,7 @@
     if (!songOk) return;
     if (!audio.getAttribute('src')) audio.src = song.src;
     audio.loop = true;
-    audio.muted = false;
+    audio.muted = sfx.muted;
     try {
       if (audio.currentTime < (song.start || 0)) audio.currentTime = song.start || 0;
     } catch (_) { /* set once it loads */ }
@@ -239,7 +490,7 @@
     const el = document.createElement('div');
     el.className = 'player';
     el.innerHTML = `
-      <span class="eq" aria-hidden="true"><i></i><i></i><i></i></span>
+      <span class="eq" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
       <span class="player__text"><strong>${t(song.title || 'Our song')}</strong>${song.artist ? `<small>${t(song.artist)}</small>` : ''}</span>
       <button class="player__btn" type="button"></button>`;
     const btn = $('button', el);
@@ -251,6 +502,7 @@
       btn.setAttribute('aria-label', playing ? 'Pause the song' : 'Play the song');
     };
     btn.addEventListener('click', () => {
+      sfx.pop();
       if (audio.paused) { audio.volume = 1; audio.play().catch(() => {}); } else audio.pause();
     });
     audio.addEventListener('play', sync);
@@ -259,11 +511,15 @@
     document.body.append(el);
   }
 
+  /* =====================================================================
+     SCENES
+     ===================================================================== */
+
   /* ---------- 1. gate ---------- */
   async function gate() {
-    const order = (C.order || []).map((line) => `<li>${t(line)}</li>`).join('');
+    const order = (C.order || []).map((line, i) => `<li style="--i:${i}">${t(line)}</li>`).join('');
     const s = await show(`
-      <div class="seal" aria-hidden="true">🛵</div>
+      <div class="seal" aria-hidden="true"><span class="seal__bike">🛵</span><span class="seal__lines"></span></div>
       <p class="eyebrow">${t(C.gateEyebrow || 'Top secret')} · for ${t('{name}')} only</p>
       <h1 class="title">${t(C.gateTitle || 'Someone left you something.')}</h1>
       ${order ? `<div class="receipt"><p class="receipt__head">Order #001 · ${t('{time}')}</p><ul>${order}</ul><p class="receipt__total">Total: paid with love ❤️</p></div>` : ''}
@@ -272,11 +528,27 @@
     await new Promise((r) => $('.btn', s).addEventListener('click', r, { once: true }));
     sfx.init();
     unlockSong();
+    addMute();
     buzz(30);
-    sfx.chime();
+    sfx.padStart();
+    sfx.printer();
+    sfx.vroom();
+    $('.seal', s).classList.add('is-off');
+    const [x, y] = center($('.btn', s));
+    burst(x, y, ['💨', '✨', '💖'], 14);
+    await sleep(reduce ? 100 : 900);
   }
 
   /* ---------- 2. breaking news ---------- */
+  function sirenLights(ms = 2200) {
+    if (reduce) return;
+    const l = document.createElement('div');
+    l.className = 'siren';
+    l.setAttribute('aria-hidden', 'true');
+    document.body.append(l);
+    setTimeout(() => l.remove(), ms);
+  }
+
   async function news() {
     const s = await show(`
       <div class="news__bar"><span class="news__live">● Live</span><span>Breaking news</span></div>
@@ -291,6 +563,8 @@
     document.body.append(ticker);
 
     sfx.sting();
+    sirenLights(1600);
+    screenFlash('#c62828', 0.35);
     buzz([40, 60, 40]);
     await sleep(900);
 
@@ -298,17 +572,23 @@
     const h = new Date().getHours();
     if ((h >= 12 || h < 4) && C.lateLine) lines.splice(2, 0, C.lateLine);
     const box = $('.news__lines', s);
-    for (const line of lines) {
+    for (let i = 0; i < lines.length; i++) {
       const p = document.createElement('p');
+      p.className = 'news__line';
       box.append(p);
-      await type(p, fill(line));
+      sfx.blip(i);
+      const line = fill(lines[i]);
+      if (/🚔|arrest/i.test(line)) { sfx.siren(); sirenLights(); }
+      if (/😂|🤣/.test(line)) setTimeout(() => { const [x, y] = center(p); burst(x, y, ['😂', '🤣'], 6); }, line.length * 30);
+      await type(p, line);
       await sleep(550);
     }
     const btn = $('.btn', s);
     btn.hidden = false;
     btn.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
     await tap(btn);
-    ticker.remove();
+    ticker.classList.add('is-leaving');
+    setTimeout(() => ticker.remove(), 500);
   }
 
   /* ---------- 3. loading (breaks on purpose) ---------- */
@@ -323,11 +603,19 @@
     const barFill = $('.bar__fill', s);
     const status = $('.loading__status', s);
     let n = 0;
-    const set = (v) => { pct.textContent = `${v}%`; barFill.style.width = `${v}%`; bar.setAttribute('aria-valuenow', v); };
+    const set = (v) => {
+      pct.textContent = `${v}%`;
+      barFill.style.width = `${v}%`;
+      bar.setAttribute('aria-valuenow', v);
+      if (v % 4 === 0) sfx.blip(v / 4);
+    };
 
     const steps = C.loading || [];
     for (let i = 0; i < steps.length; i++) {
       status.textContent = fill(steps[i]);
+      status.classList.remove('pop');
+      void status.offsetWidth;
+      status.classList.add('pop');
       const target = Math.round(((i + 1) / steps.length) * 73);
       while (n < target) { set(++n); await sleep(30); }
       await sleep(650);
@@ -335,21 +623,72 @@
 
     bar.classList.add('is-error');
     stage.classList.add('glitch');
+    s.classList.add('is-broken');
     sfx.glitch();
+    sfx.alarm();
+    screenFlash('#c62828', 0.5);
     buzz([80, 40, 80, 40, 140]);
     status.innerHTML = `<strong>⚠️ ${t(C.errorLine || 'ERROR: too much beauty detected')}</strong>`;
     await sleep(2200);
     stage.classList.remove('glitch');
+    s.classList.remove('is-broken');
     bar.classList.remove('is-error');
 
     status.textContent = fill(C.retryLine || 'Retrying with extra love… 💗');
+    sfx.riser(1.6);
     while (n < 100) { set(++n); await sleep(16); }
     sfx.chime();
+    pct.classList.add('is-done');
+    const [x, y] = center(pct);
+    burst(x, y, ['✨', '🍛', '💖'], 14);
     status.textContent = fill(C.doneLine || 'Ready. ✨');
-    await sleep(1200);
+    await sleep(1300);
   }
 
-  /* ---------- 4. quiz ---------- */
+  /* ---------- 4. "our chat, wrapped" ---------- */
+  async function wrapped() {
+    const cards = C.wrapped || [];
+    if (!cards.length) return;
+    for (let i = 0; i < cards.length; i++) {
+      const c = cards[i];
+      const target = c.since
+        ? Math.max(0, Math.floor((Date.now() - new Date(c.since).getTime()) / 86400000))
+        : c.n;
+      const s = await show(`
+        <p class="eyebrow">${t(C.wrappedTitle || 'Our chat, wrapped')} · ${i + 1}/${cards.length}</p>
+        <div class="stat">
+          <div class="stat__num" aria-hidden="true">0</div>
+          <p class="stat__label">${t(c.label)}</p>
+        </div>
+        <p class="stat__joke" aria-live="polite"></p>
+        <span class="visually-hidden">${esc(target.toLocaleString())} ${t(c.label)}</span>`, `wrapped wrapped--${i % 3}`);
+      const num = $('.stat__num', s);
+      await sleep(500);
+      sfx.drumroll(1.3);
+      const steps = 40;
+      for (let k = 1; k <= steps; k++) {
+        num.textContent = Math.round((target * k) / steps).toLocaleString();
+        await sleep(32);
+      }
+      num.classList.add('land');
+      sfx.ding(i * 2);
+      sfx.sparkle();
+      buzz(30);
+      const [x, y] = center(num);
+      burst(x, y, ['✨', '💖', '🎉'], 12);
+      await sleep(500);
+      await type($('.stat__joke', s), fill(c.joke || ''), 30);
+      await sleep(1800);
+    }
+    const s = await show(`
+      <p class="eyebrow">${t(C.wrappedTitle || 'Our chat, wrapped')}</p>
+      <h2 class="title">That's us. 😂❤️</h2>
+      <button class="btn btn--big" type="button">${t(C.wrappedButton || 'Next')}</button>`, 'wrapped');
+    sfx.chime();
+    await tap($('.btn', s));
+  }
+
+  /* ---------- 5. quiz ---------- */
   function makeRunaway(btn, choices, answer) {
     const dodges = (answer.dodges || [
       'No', 'Are you sure? 🤨', 'Think again', 'Wrong button', 'Nope 🙅‍♀️',
@@ -370,6 +709,8 @@
         void btn.offsetWidth; // so the first jump slides
       }
       k++;
+      const [ox, oy] = center(btn);
+      floatText(ox, oy, pick(['💨', '😜', '🏃🏾‍♀️', 'nope!']));
       btn.textContent = dodges[k % dodges.length];
       const pad = 12;
       const x = rand(pad, Math.max(pad, innerWidth - btn.offsetWidth - pad));
@@ -377,7 +718,12 @@
       btn.style.left = `${x}px`;
       btn.style.top = `${y}px`;
       const yes = choices.querySelector('.choice');
-      if (yes) yes.style.setProperty('--grow', Math.min(1 + k * 0.1, 1.6));
+      if (yes) {
+        yes.style.setProperty('--grow', Math.min(1 + k * 0.1, 1.6));
+        yes.classList.remove('wiggle');
+        void yes.offsetWidth;
+        yes.classList.add('wiggle');
+      }
       sfx.boing();
       buzz(15);
     };
@@ -402,13 +748,15 @@
       const choices = $('.choices', s);
       const buttons = [];
       const picked = await new Promise((resolve) => {
-        (q.answers || []).forEach((a) => {
+        (q.answers || []).forEach((a, k) => {
           const b = document.createElement('button');
           b.type = 'button';
           b.className = 'btn choice';
+          b.style.setProperty('--i', k);
           b.textContent = fill(a.label);
           choices.append(b);
           buttons.push({ a, b });
+          setTimeout(() => sfx.blip(k * 2), 450 + k * 110);
           if (a.runaway) makeRunaway(b, choices, a);
           else b.addEventListener('click', () => resolve({ a, b }), { once: true });
         });
@@ -416,26 +764,37 @@
       buttons.forEach(({ b }) => { b.disabled = true; });
       document.querySelectorAll('.runaway').forEach((b) => b.remove());
       buzz(25);
-      const r = picked.b.getBoundingClientRect();
+      const [x, y] = center(picked.b);
       const reaction = $('.reaction', s);
+      reaction.classList.add('pop');
       if (!graded) {
         sfx.pop();
+        sfx.chime();
         reaction.textContent = fill(picked.a.reply || '');
-        burst(r.left + r.width / 2, r.top + r.height / 2, picked.a.burst || ['💖']);
+        burst(x, y, picked.a.burst || ['💖']);
+        screenFlash('#ff6f9f', 0.35);
       } else if (picked.a.correct) {
         score++;
-        sfx.chime();
+        sfx.correct();
         picked.b.classList.add('is-right');
         reaction.textContent = fill(q.right || 'Correct! 🎉');
-        burst(r.left + r.width / 2, r.top + r.height / 2, ['✅', '🎉', '💖', '🍛']);
+        burst(x, y, ['✅', '🎉', '💖', '🍛']);
+        floatText(x, y - 30, '+1 ✅', 'is-good');
+        screenFlash('#4fd18f', 0.25);
       } else {
-        sfx.glitch();
+        sfx.wrong();
         picked.b.classList.add('is-wrong');
-        buttons.find((x) => x.a.correct)?.b.classList.add('is-right');
+        buttons.find((b) => b.a.correct)?.b.classList.add('is-right');
         reaction.textContent = fill(q.wrong || 'Eeeiii 😂 wrong!');
+        floatText(x, y - 30, 'Eeeiii 😂', 'is-bad');
+        screenFlash('#ff4d4d', 0.3);
+        shake();
       }
       const line = $('.scoreline', s);
-      if (line) line.textContent = `Score: ${score}/${scored}`;
+      if (line) {
+        line.textContent = `Score: ${score}/${scored}`;
+        line.classList.add('pop');
+      }
       await sleep(graded ? 3200 : 2300);
     }
     if (scored) {
@@ -443,54 +802,19 @@
       const s = await show(`
         <div class="trophy" aria-hidden="true">${score === scored ? '🏆' : '🥈'}</div>
         <h2 class="title">${t(msg.replaceAll('{score}', score).replaceAll('{total}', scored))}</h2>`, 'quiz');
-      sfx.chime();
+      sfx.fanfare();
       buzz([40, 40, 40]);
-      const r = $('.trophy', s).getBoundingClientRect();
-      burst(r.left + r.width / 2, r.top + r.height / 2, ['🏆', '✨', '🎉', '💖']);
-      await sleep(2800);
+      const [x, y] = center($('.trophy', s));
+      burst(x, y, ['🏆', '✨', '🎉', '💖']);
+      confetti(60);
+      await sleep(3000);
     }
   }
 
-  /* ---------- "Our chat, wrapped" ---------- */
-  async function wrapped() {
-    const cards = C.wrapped || [];
-    if (!cards.length) return;
-    for (let i = 0; i < cards.length; i++) {
-      const c = cards[i];
-      const target = c.since
-        ? Math.max(0, Math.floor((Date.now() - new Date(c.since).getTime()) / 86400000))
-        : c.n;
-      const s = await show(`
-        <p class="eyebrow">${t(C.wrappedTitle || 'Our chat, wrapped')} · ${i + 1}/${cards.length}</p>
-        <div class="stat">
-          <div class="stat__num" aria-hidden="true">0</div>
-          <p class="stat__label">${t(c.label)}</p>
-        </div>
-        <p class="stat__joke" aria-live="polite"></p>
-        <span class="visually-hidden">${esc(target.toLocaleString())} ${t(c.label)}</span>`, `wrapped wrapped--${i % 3}`);
-      const num = $('.stat__num', s);
-      const steps = 40;
-      for (let k = 1; k <= steps; k++) {
-        num.textContent = Math.round((target * k) / steps).toLocaleString();
-        if (k % 4 === 0) sfx.tick();
-        await sleep(30);
-      }
-      sfx.pop();
-      buzz(30);
-      await sleep(400);
-      await type($('.stat__joke', s), fill(c.joke || ''), 30);
-      await sleep(1800);
-    }
-    const s = await show(`
-      <p class="eyebrow">${t(C.wrappedTitle || 'Our chat, wrapped')}</p>
-      <h2 class="title">That's us. 😂❤️</h2>
-      <button class="btn btn--big" type="button">${t(C.wrappedButton || 'Next')}</button>`, 'wrapped');
-    await tap($('.btn', s));
-  }
-
-  /* ---------- mini game: tap the jollof ---------- */
+  /* ---------- 6. mini game: tap the jollof ---------- */
   async function game() {
     const s = await show(`
+      <div class="game__icon" aria-hidden="true">👨🏾‍🍳</div>
       <p class="eyebrow">Mini game</p>
       <h2 class="title">${t(C.gameTitle || "Chef's Kitchen Rush")}</h2>
       <p class="game__intro">${t(C.gameIntro || '')}</p>
@@ -509,7 +833,7 @@
     const timeEl = $('.board__time', board);
     const shout = $('.board__shout', board);
     let score = 0;
-    let running = true;
+    let running = false;
 
     const say = (txt) => {
       shout.textContent = txt;
@@ -517,6 +841,13 @@
       void shout.offsetWidth;
       shout.classList.add('pop');
     };
+    // ready… set… go!
+    for (const w of ['Ready…', 'Set…']) { say(w); sfx.beep(); await sleep(700); }
+    say('GO! 🔥');
+    sfx.go();
+    buzz(40);
+    running = true;
+
     const spawn = () => {
       if (!running) return;
       const r = Math.random();
@@ -529,25 +860,33 @@
       it.setAttribute('aria-label', kind === 'pepper' ? 'pepper, avoid it' : 'tap me');
       it.style.left = `${rand(4, 84)}vw`;
       it.style.setProperty('--d', `${rand(2.4, 3.8)}s`);
+      it.style.setProperty('--spin', `${rand(-260, 260)}deg`);
       it.addEventListener('pointerdown', (e) => {
         e.preventDefault();
         if (!running || it.classList.contains('is-hit')) return;
         it.classList.add('is-hit');
+        const [x, y] = center(it);
         if (kind === 'pepper') {
           score = Math.max(0, score - 2);
+          sfx.sizzle();
           sfx.glitch();
           buzz([60, 30, 60]);
-          board.classList.remove('shake');
-          void board.offsetWidth;
-          board.classList.add('shake');
+          shake(board);
+          screenFlash('#ff4d4d', 0.35);
+          floatText(x, y, '-2 🥵', 'is-bad');
           say(pick(['TOO HOT 🥵', 'Eeeiii the pepper! 🌶️', 'Chef lost his steeze again 😂']));
         } else {
           score++;
-          sfx.pop();
+          sfx.coin();
           buzz(12);
-          if (score % 5 === 0) say(pick(['Kor 🤣🔥', 'Chef is proud 👨🏾‍🍳', 'Customer of the year!', 'Eeeiii you be pro 😂']));
+          floatText(x, y, '+1', 'is-good');
+          burst(x, y, [glyph, '✨'], 6);
+          if (score % 5 === 0) { sfx.sparkle(); say(pick(['Kor 🤣🔥', 'Chef is proud 👨🏾‍🍳', 'Customer of the year!', 'Eeeiii you be pro 😂'])); }
         }
         scoreEl.textContent = score;
+        scoreEl.classList.remove('pop');
+        void scoreEl.offsetWidth;
+        scoreEl.classList.add('pop');
         setTimeout(() => it.remove(), 250);
       });
       it.addEventListener('animationend', () => it.remove());
@@ -556,61 +895,72 @@
     const spawner = setInterval(spawn, 420);
     for (let left = seconds; left > 0; left--) {
       timeEl.textContent = left;
-      if (left <= 3) sfx.beep();
+      if (left <= 3) { sfx.beep(); timeEl.parentElement.classList.add('is-hurry'); }
       await sleep(1000);
     }
     running = false;
     clearInterval(spawner);
+    say("Time's up! ⏰");
+    sfx.alarm();
+    await sleep(900);
     board.remove();
 
     const end = await show(`
       <div class="trophy" aria-hidden="true">👨🏾‍🍳</div>
       <h2 class="title">${t(((score ? C.gameEnd : C.gameZero) || C.gameEnd || '{score}').replaceAll('{score}', score))}</h2>
       <button class="btn" type="button">${t(C.gameNext || 'Next')}</button>`, 'game');
-    sfx.chime();
-    const r = $('.trophy', end).getBoundingClientRect();
-    burst(r.left + r.width / 2, r.top + r.height / 2, ['🍛', '❤️', '✨']);
+    sfx.fanfare();
+    const [x, y] = center($('.trophy', end));
+    burst(x, y, ['🍛', '❤️', '✨']);
     await tap($('.btn', end));
   }
 
-  /* ---------- royal decree of titles ---------- */
+  /* ---------- 7. royal decree of titles ---------- */
   async function titles() {
     const list = C.titles || [];
     if (!list.length) return;
     const s = await show(`
       <div class="decree">
+        <div class="decree__seal" aria-hidden="true">👑</div>
         <p class="eyebrow decree__by">${t(C.titlesEyebrow || '')}</p>
         <h2 class="decree__head">${t(C.titlesHeading || '')}</h2>
         <ol class="decree__list"></ol>
         <div class="decree__stamp" hidden>${t(C.titlesStamp || 'APPROVED')}</div>
       </div>
       <button class="btn" type="button" hidden>${t(C.titlesButton || 'Next')}</button>`, 'titles');
-    sfx.sting();
-    await sleep(1200);
+    sfx.paper();
+    sfx.fanfare();
+    await sleep(1300);
     const ol = $('.decree__list', s);
-    for (const title of list) {
+    for (let i = 0; i < list.length; i++) {
       const li = document.createElement('li');
-      li.textContent = fill(title);
+      li.textContent = fill(list[i]);
       ol.append(li);
       li.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
-      sfx.pop();
+      sfx.ding(i);
       buzz(15);
+      const [x, y] = center(li);
+      burst(x + 60, y, ['✨', '⭐'], 4);
       await sleep(700);
     }
     await sleep(400);
     const stamp = $('.decree__stamp', s);
     stamp.hidden = false;
-    sfx.boom();
-    buzz([100, 50, 100]);
     stamp.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
-    await sleep(1300);
+    await sleep(380); // the stamp lands
+    sfx.stamp();
+    shake();
+    buzz([100, 50, 100]);
+    const [x, y] = center(stamp);
+    burst(x, y, ['💥', '✅', '✨'], 10);
+    await sleep(1100);
     const btn = $('.btn', s);
     btn.hidden = false;
     btn.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
     await tap(btn);
   }
 
-  /* ---------- 5. letter ---------- */
+  /* ---------- 8. letter ---------- */
   async function letter() {
     const s = await show(`
       <div class="paper">
@@ -619,48 +969,63 @@
         <p class="paper__from" hidden>${t(C.letterFrom || '— {me}')}</p>
       </div>
       <button class="btn" type="button" hidden>${t(C.letterButton || "There's one more thing… 👀")}</button>`, 'letter');
+    sfx.paper();
     const body = $('.paper__body', s);
-    await sleep(700);
+    await sleep(900);
     for (const para of C.letter || []) {
       const p = document.createElement('p');
       body.append(p);
       p.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
-      await type(p, fill(para), 42);
+      await type(p, fill(para), 42, 'scribble');
       await sleep(800);
     }
-    $('.paper__from', s).hidden = false;
-    await sleep(700);
+    const from = $('.paper__from', s);
+    from.hidden = false;
+    from.classList.add('signed');
+    sfx.chime();
+    const [x, y] = center(from);
+    burst(x, y, ['💋', '❤️', '✨'], 10);
+    await sleep(900);
     const btn = $('.btn', s);
     btn.hidden = false;
     btn.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
     await tap(btn);
   }
 
-  /* ---------- 6. countdown ---------- */
+  /* ---------- 9. countdown ---------- */
   async function countdown() {
     const s = await show(`
       <p class="eyebrow">${t(C.countdownLine || 'Okay. Ready?')}</p>
-      <div class="count" aria-live="assertive"></div>`, 'countdown');
+      <div class="count-wrap"><div class="count" aria-live="assertive"></div></div>`, 'countdown');
     const box = $('.count', s);
+    const wrap = $('.count-wrap', s);
     await sleep(1100);
     for (const n of [3, 2, 1]) {
       box.textContent = n;
       box.classList.remove('pop');
       void box.offsetWidth;
       box.classList.add('pop');
+      const ring = document.createElement('span');
+      ring.className = 'ring';
+      ring.addEventListener('animationend', () => ring.remove());
+      wrap.append(ring);
       sfx.beep();
+      sfx.heartbeat();
       buzz(70);
+      if (n === 1) sfx.riser(1.1);
       await sleep(1000);
     }
   }
 
-  /* ---------- 7. the reveal ---------- */
+  /* ---------- 10. the reveal ---------- */
   async function reveal() {
     const flash = $('.flash');
     flash.classList.remove('go');
     void flash.offsetWidth;
     flash.classList.add('go');
     sfx.boom();
+    sfx.sparkle();
+    sfx.padStop(2.5);
     buzz([120, 60, 240]);
     document.body.classList.add('is-dawn');
     playSong();
@@ -690,21 +1055,27 @@
       card.innerHTML = `<img src="${esc(p.src)}" alt=""><span class="polaroid__cap">${t(p.caption || '')}</span>`;
       card.addEventListener('click', () => openPhoto(p));
       gallery.append(card);
-      sfx.pop();
+      sfx.whoosh();
+      setTimeout(() => sfx.shutter(), reduce ? 0 : 650);
       card.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
-      await sleep(reduce ? 50 : 750);
+      await sleep(reduce ? 50 : 800);
     }
 
     await sleep(600);
     const end = $('.reveal__end', s);
-    if (C.closing) end.hidden = false;
+    if (C.closing) {
+      end.hidden = false;
+      sfx.sparkle();
+    }
     const again = $('.btn', s);
     again.hidden = false;
     again.addEventListener('click', () => location.replace(location.pathname));
     (C.closing ? end : again).scrollIntoView({ behavior: 'smooth', block: 'nearest' });
   }
 
-  /* ---------- start ---------- */
+  /* =====================================================================
+     START
+     ===================================================================== */
   const stars = $('.stars');
   for (let i = 0; i < 90; i++) {
     const star = document.createElement('i');
@@ -721,6 +1092,8 @@
   const start = Math.max(0, order.indexOf(from));
 
   (async () => {
+    // when testing a later scene directly, the first tap anywhere turns sound on
+    if (start > 0) addEventListener('pointerdown', () => { sfx.init(); addMute(); }, { once: true });
     for (const name of order.slice(start)) await scenes[name]();
   })();
 })();

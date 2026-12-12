@@ -50,6 +50,7 @@ js/version.js         app version (stamped by bump.ps1)
 js/update.js          checks for new versions and updates the app
 sw.js                 offline cache
 bump.ps1              run before every push so phones update themselves
+morning/              a one-page good-morning surprise (see morning/README.md)
 ```
 
 ## Updating the app

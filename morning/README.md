@@ -2,7 +2,7 @@
 
 A good-morning show from her Chef 👨🏾‍🍳, built from our real chat. She opens one link and gets:
 
-1. 🛵 **Her order arrives** from Chef's Kitchen, Tarkwa: "1× Good Morning (extra large) … NO pepper 🌶️🚫". (Her tap also lets the music play later.)
+1. 🛵 **Her order arrives** from Chef's Kitchen, Tarkwa: "1× Good Morning (extra large) … NO pepper 🌶️🚫". (Her tap starts your song "Miss Dorcy", which plays softly through the whole show.)
 2. 🚨 **GH Love News:** a LIVE banner, a news ticker, and headlines like "Chef has lost his steeze. She says: 'But you have.' 😂"
 3. ⏳ **Loading her morning:** it crashes with "ERROR: Customer too beautiful. Chef cannot cope." The screen glitches, then it retries with extra jollof.
 4. 🎁 **Our Chat, Wrapped:** 13,359 messages, her 930 😂s, 1,079 voice notes, 313 "baby"s, and a live count of days since "I love you" (day 2, 2:23 AM).
@@ -16,6 +16,8 @@ A good-morning show from her Chef 👨🏾‍🍳, built from our real chat. She
 ## Change anything
 
 All the words, photos and the song are in `config.js`.
+
+**Music:** your song (`music/song.mp3`) plays from her first tap until the countdown. At the reveal it hands over to the love song in `finalSong`, which plays from YouTube in a small player at the bottom. To change that song, put another YouTube video code (the part after `watch?v=`) first in `finalSong.youtube`. If YouTube can't play (no internet, or the video can't be played on other websites), your song comes back up instead. Some iPhones won't let YouTube start on its own; then the player glows and says "Tap ▶ to play our song".
 
 ## Try it yourself first
 

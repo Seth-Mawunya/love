@@ -9,7 +9,7 @@
   const $ = (sel, root = document) => root.querySelector(sel);
   const stage = $('#stage');
   const fx = $('#fx');
-  const audio = $('#song');
+  const showAudio = $('#song');
   const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
 
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -33,7 +33,7 @@
     let master = null;
     let wet = null;
     let muted = false;
-    let pad = null;
+    let musicBus = null;
     const on = () => ctx && !muted && C.soundEffects !== false;
 
     function impulse(sec = 2.2, decay = 2.6) {
@@ -49,7 +49,11 @@
       if (ctx) { if (ctx.state === 'suspended') ctx.resume(); return; }
       const AC = window.AudioContext || window.webkitAudioContext;
       if (!AC) return;
+      // let sound play even when an iPhone's silent switch is on (Safari 16.4+)
+      try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch (_) { /* older Safari */ }
       ctx = new AC();
+      musicBus = ctx.createGain();
+      musicBus.connect(ctx.destination);
       const comp = ctx.createDynamicsCompressor();
       master = ctx.createGain();
       master.gain.value = 0.9;
@@ -113,52 +117,25 @@
     }
     const notes = (list, step, opts) => list.forEach((f, i) => tone(f, opts.dur || 0.5, { ...opts, at: (opts.at || 0) + i * step }));
 
-    // a soft dreamy chord under the night scenes; it fades out when her song starts
-    function padStart() {
-      if (!on() || pad) return;
-      const now = ctx.currentTime;
-      const g = ctx.createGain();
-      g.gain.setValueAtTime(0.0001, now);
-      g.gain.exponentialRampToValueAtTime(0.045, now + 4);
-      const f = ctx.createBiquadFilter();
-      f.type = 'lowpass';
-      f.frequency.value = 900;
-      f.connect(g);
-      out(g, true);
-      const oscs = [130.81, 196, 261.63, 329.63, 392].map((fr, i) => {
-        const o = ctx.createOscillator();
-        o.type = i % 2 ? 'triangle' : 'sine';
-        o.frequency.value = fr;
-        o.detune.value = rand(-8, 8);
-        o.connect(f);
-        o.start();
-        return o;
-      });
-      const lfo = ctx.createOscillator();
-      const lg = ctx.createGain();
-      lfo.frequency.value = 0.07;
-      lg.gain.value = 400;
-      lfo.connect(lg).connect(f.frequency);
-      lfo.start();
-      pad = { g, oscs: [...oscs, lfo] };
+    // songs go through Web Audio so their volume can be faded on every phone (iPhones ignore audio.volume)
+    function connect(el) {
+      if (!ctx) return null;
+      try {
+        const g = ctx.createGain();
+        g.gain.value = 0;
+        ctx.createMediaElementSource(el).connect(g).connect(musicBus);
+        return g;
+      } catch (_) { return null; }
     }
-    function padStop(sec = 3) {
-      if (!pad || !ctx) return;
-      const { g, oscs } = pad;
-      pad = null;
-      const now = ctx.currentTime;
-      g.gain.cancelScheduledValues(now);
-      g.gain.setValueAtTime(Math.max(g.gain.value, 0.0001), now);
-      g.gain.exponentialRampToValueAtTime(0.0001, now + sec);
-      oscs.forEach((o) => o.stop(now + sec + 0.1));
-    }
+    const now = () => (ctx ? ctx.currentTime : 0);
     function setMuted(m) {
       muted = m;
       if (master) master.gain.setTargetAtTime(m ? 0 : 0.9, ctx.currentTime, 0.05);
+      if (musicBus) musicBus.gain.setTargetAtTime(m ? 0 : 1, ctx.currentTime, 0.05);
     }
 
     return {
-      init, padStart, padStop, setMuted,
+      init, setMuted, connect, now,
       get muted() { return muted; },
       tap: () => tone(rand(720, 900), 0.07, { vol: 0.05, slide: 320 }),
       tick: () => tone(1700 + Math.random() * 500, 0.02, { type: 'square', vol: 0.018 }),
@@ -393,7 +370,7 @@
     };
     b.addEventListener('click', () => {
       sfx.setMuted(!sfx.muted);
-      audio.muted = sfx.muted;
+      music.setMuted(sfx.muted);
       sync();
     });
     sync();
@@ -432,84 +409,184 @@
     $('button', box).focus();
   }
 
-  /* ---------- the song ---------- */
-  const song = C.song || {};
-  let songOk = Boolean(song.src);
+  /* ---------- music: his song through the show, a YouTube love song at the reveal ---------- */
+  const music = (() => {
+    const show = { el: showAudio, cfg: C.song || {}, ok: Boolean(C.song?.src), gain: null };
+    const fin = C.finalSong || {};
+    const SHOW_LEVEL = C.songVolume ?? 0.4;
+    let ids = [].concat(fin.youtube || []).filter(Boolean);
+    let yt = null; // the YouTube player
+    let ytReady = false;
+    let ytFailed = ids.length === 0;
+    let onFinal = false;
 
-  // Phones only let music play after a tap, so the first tap quietly "warms up" the song.
-  function unlockSong() {
-    if (!songOk) return;
-    audio.src = song.src;
-    audio.muted = true;
-    const p = audio.play();
-    if (p && p.then) {
-      p.then(() => {
-        audio.pause();
-        audio.muted = sfx.muted;
-        try { audio.currentTime = song.start || 0; } catch (_) { /* not loaded yet */ }
-      }).catch(() => { audio.muted = sfx.muted; });
+    show.el.loop = true;
+    show.el.addEventListener('error', () => { if (show.el.getAttribute('src')) show.ok = false; });
+
+    // fade his song to a volume over `sec` seconds
+    function level(v, sec = 1) {
+      if (show.gain) {
+        const g = show.gain.gain;
+        const t0 = sfx.now();
+        g.cancelScheduledValues(t0);
+        g.setValueAtTime(g.value, t0);
+        g.linearRampToValueAtTime(v, t0 + Math.max(0.02, sec));
+        return;
+      }
+      const from = show.el.volume;
+      const t0 = performance.now();
+      const step = (n) => {
+        const k = Math.max(0, Math.min(1, (n - t0) / (sec * 1000)));
+        try { show.el.volume = Math.max(0, Math.min(1, from + (v - from) * k)); } catch (_) { /* volume locked */ }
+        if (k < 1) requestAnimationFrame(step);
+      };
+      requestAnimationFrame(step);
     }
-  }
-  audio.addEventListener('error', () => {
-    if (!audio.getAttribute('src')) return;
-    songOk = false;
-    document.querySelector('.player')?.remove();
-  });
 
-  function fadeIn(ms = 4000) {
-    const t0 = performance.now();
-    const step = (now) => {
-      const k = Math.max(0, Math.min(1, (now - t0) / ms));
-      audio.volume = k;
-      if (k < 1 && !audio.paused) requestAnimationFrame(step);
-    };
-    requestAnimationFrame(step);
-  }
-
-  async function playSong() {
-    if (!songOk) return;
-    if (!audio.getAttribute('src')) audio.src = song.src;
-    audio.loop = true;
-    audio.muted = sfx.muted;
-    try {
-      if (audio.currentTime < (song.start || 0)) audio.currentTime = song.start || 0;
-    } catch (_) { /* set once it loads */ }
-    showPlayer();
-    try {
-      audio.volume = 0;
-      await audio.play();
-      fadeIn();
-    } catch (_) {
-      audio.volume = 1;
-      document.querySelector('.player')?.classList.add('needs-tap');
+    function wire() {
+      if (!show.el.getAttribute('src')) {
+        show.el.src = show.cfg.src;
+        try { show.el.currentTime = show.cfg.start || 0; } catch (_) { /* set once loaded */ }
+      }
+      if (!show.gain) show.gain = sfx.connect(show.el);
+      if (!show.gain) show.el.volume = 0;
     }
-  }
+    const playShow = async () => { try { await show.el.play(); return true; } catch (_) { return false; } };
 
-  function showPlayer() {
-    if (document.querySelector('.player')) return;
-    const el = document.createElement('div');
-    el.className = 'player';
-    el.innerHTML = `
-      <span class="eq" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
-      <span class="player__text"><strong>${t(song.title || 'Our song')}</strong>${song.artist ? `<small>${t(song.artist)}</small>` : ''}</span>
-      <button class="player__btn" type="button"></button>`;
-    const btn = $('button', el);
-    const sync = () => {
-      const playing = !audio.paused;
-      el.classList.toggle('is-playing', playing);
-      if (playing) el.classList.remove('needs-tap');
-      btn.textContent = playing ? '❚❚' : '▶';
-      btn.setAttribute('aria-label', playing ? 'Pause the song' : 'Play the song');
-    };
-    btn.addEventListener('click', () => {
-      sfx.pop();
-      if (audio.paused) { audio.volume = 1; audio.play().catch(() => {}); } else audio.pause();
-    });
-    audio.addEventListener('play', sync);
-    audio.addEventListener('pause', sync);
-    sync();
-    document.body.append(el);
-  }
+    /* --- YouTube: loaded quietly at the start, shown and played at the reveal --- */
+    function loadYouTube() {
+      if (ytFailed || $('.yt')) return;
+      const box = document.createElement('div');
+      box.className = 'yt';
+      box.innerHTML = `
+        <div class="yt__frame"><div id="yt-player"></div></div>
+        <p class="yt__cap"><span class="eq" aria-hidden="true"><i></i><i></i><i></i></span><span><strong>${t(fin.title || 'Our song')}</strong>${fin.artist ? ` · ${t(fin.artist)}` : ''}</span></p>
+        <p class="yt__hint">Tap ▶ to play our song 🎶</p>`;
+      document.body.append(box);
+      const make = () => {
+        yt = new YT.Player('yt-player', {
+          videoId: ids[0],
+          playerVars: { playsinline: 1, rel: 0, modestbranding: 1, start: fin.start || 0 },
+          events: {
+            onReady: () => { ytReady = true; },
+            onStateChange: (e) => {
+              const playing = e.data === YT.PlayerState.PLAYING;
+              box.classList.toggle('is-playing', playing);
+              if (playing) box.classList.remove('needs-tap');
+              if (playing && onFinal && show.el.getAttribute('src') && !show.el.paused) { level(0, 1.2); setTimeout(() => show.el.pause(), 1400); }
+            },
+            onError: () => {
+              ids = ids.slice(1); // this video can't play on other websites: try the next one
+              if (ids.length) { yt.loadVideoById({ videoId: ids[0], startSeconds: fin.start || 0 }); if (!onFinal) setTimeout(() => yt.pauseVideo(), 50); }
+              else { ytFailed = true; box.remove(); if (onFinal) fallBack(); }
+            },
+          },
+        });
+      };
+      if (window.YT && window.YT.Player) make();
+      else {
+        const prev = window.onYouTubeIframeAPIReady;
+        window.onYouTubeIframeAPIReady = () => { if (prev) prev(); make(); };
+        const tag = document.createElement('script');
+        tag.src = 'https://www.youtube.com/iframe_api';
+        tag.onerror = () => { ytFailed = true; box.remove(); if (onFinal) fallBack(); };
+        document.head.append(tag);
+      }
+    }
+
+    // On her first tap: his song starts softly, and the YouTube player gets ready.
+    async function start() {
+      loadYouTube();
+      if (!show.ok) return;
+      wire();
+      if (await playShow()) {
+        if (onFinal) { show.el.pause(); return; } // the reveal already started while it loaded
+        level(SHOW_LEVEL, 2.5);
+        nowPlaying();
+      }
+    }
+
+    const cut = () => !onFinal && level(0, 0.08);
+    const resume = () => !onFinal && level(SHOW_LEVEL, 0.6);
+    const duck = (v = 0.12, sec = 1) => !onFinal && level(v, sec);
+
+    async function toFinal() {
+      onFinal = true;
+      const chip = $('.nowplaying');
+      if (chip) { chip.classList.add('is-leaving'); setTimeout(() => chip.remove(), 500); }
+      if (!ytFailed && !$('.yt')) loadYouTube();
+      if (ytFailed) return fallBack();
+      const box = $('.yt');
+      // wait up to 8s for YouTube to be ready
+      for (let i = 0; i < 80 && !ytReady && !ytFailed; i++) await sleep(100);
+      if (ytFailed) return; // onError already fell back
+      if (!ytReady) return fallBack();
+      level(0, 1.2);
+      box.classList.add('is-shown');
+      try {
+        if (sfx.muted) yt.mute(); else { yt.unMute(); yt.setVolume(100); }
+        yt.seekTo(fin.start || 0, true);
+        yt.playVideo();
+      } catch (_) { /* player not ready */ }
+      // phones that block it: his song keeps going softly, and YouTube's own ▶ button glows
+      await sleep(2500);
+      if (yt.getPlayerState?.() !== YT.PlayerState.PLAYING) {
+        box.classList.add('needs-tap');
+        level(SHOW_LEVEL, 1);
+      }
+    }
+
+    // no YouTube (offline, blocked, or the video won't embed): his song carries the reveal
+    async function fallBack() {
+      if (!show.ok) return;
+      wire();
+      showPlayer();
+      if (show.el.paused && !(await playShow())) { level(1, 0); $('.player')?.classList.add('needs-tap'); return; }
+      level(1, 2.5);
+    }
+
+    function setMuted(m) {
+      if (!show.gain) show.el.muted = m;
+      try { if (yt && ytReady) { if (m) yt.mute(); else yt.unMute(); } } catch (_) { /* not ready */ }
+    }
+
+    function nowPlaying() {
+      if ($('.nowplaying')) return;
+      const el = document.createElement('div');
+      el.className = 'nowplaying';
+      el.setAttribute('aria-hidden', 'true');
+      el.innerHTML = `<span class="eq"><i></i><i></i><i></i></span><span>${t(show.cfg.title || 'Our song')}</span>`;
+      document.body.append(el);
+    }
+
+    function showPlayer() {
+      $('.player')?.remove();
+      const el = document.createElement('div');
+      el.className = 'player';
+      el.innerHTML = `
+        <span class="eq" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
+        <span class="player__text"><strong>${t(show.cfg.title || 'Our song')}</strong>${show.cfg.artist ? `<small>${t(show.cfg.artist)}</small>` : ''}</span>
+        <button class="player__btn" type="button"></button>`;
+      const btn = $('button', el);
+      const sync = () => {
+        const playing = !show.el.paused;
+        el.classList.toggle('is-playing', playing);
+        if (playing) el.classList.remove('needs-tap');
+        btn.textContent = playing ? '❚❚' : '▶';
+        btn.setAttribute('aria-label', playing ? 'Pause the song' : 'Play the song');
+      };
+      btn.addEventListener('click', () => {
+        sfx.pop();
+        if (show.el.paused) { level(1, 0.3); playShow(); } else show.el.pause();
+      });
+      show.el.addEventListener('play', sync);
+      show.el.addEventListener('pause', sync);
+      sync();
+      document.body.append(el);
+    }
+
+    return { start, cut, resume, duck, toFinal, setMuted };
+  })();
 
   /* =====================================================================
      SCENES
@@ -527,10 +604,9 @@
       <button class="btn btn--big" type="button">${t(C.gateButton || 'Open it 💌')}</button>`, 'gate');
     await new Promise((r) => $('.btn', s).addEventListener('click', r, { once: true }));
     sfx.init();
-    unlockSong();
+    music.start();
     addMute();
     buzz(30);
-    sfx.padStart();
     sfx.printer();
     sfx.vroom();
     $('.seal', s).classList.add('is-off');
@@ -624,6 +700,7 @@
     bar.classList.add('is-error');
     stage.classList.add('glitch');
     s.classList.add('is-broken');
+    music.cut();
     sfx.glitch();
     sfx.alarm();
     screenFlash('#c62828', 0.5);
@@ -635,6 +712,7 @@
     bar.classList.remove('is-error');
 
     status.textContent = fill(C.retryLine || 'Retrying with extra love… 💗');
+    music.resume();
     sfx.riser(1.6);
     while (n < 100) { set(++n); await sleep(16); }
     sfx.chime();
@@ -999,6 +1077,7 @@
       <div class="count-wrap"><div class="count" aria-live="assertive"></div></div>`, 'countdown');
     const box = $('.count', s);
     const wrap = $('.count-wrap', s);
+    music.duck(0.12, 1.2);
     await sleep(1100);
     for (const n of [3, 2, 1]) {
       box.textContent = n;
@@ -1025,10 +1104,9 @@
     flash.classList.add('go');
     sfx.boom();
     sfx.sparkle();
-    sfx.padStop(2.5);
     buzz([120, 60, 240]);
     document.body.classList.add('is-dawn');
-    playSong();
+    music.toFinal();
 
     const s = await show(`
       <p class="eyebrow">${t(C.revealEyebrow || "Today's forecast: 100% chance of you")}</p>
@@ -1093,7 +1171,7 @@
 
   (async () => {
     // when testing a later scene directly, the first tap anywhere turns sound on
-    if (start > 0) addEventListener('pointerdown', () => { sfx.init(); addMute(); }, { once: true });
+    if (start > 0) addEventListener('pointerdown', () => { sfx.init(); addMute(); if (from !== 'reveal') music.start(); }, { once: true });
     for (const name of order.slice(start)) await scenes[name]();
   })();
 })();

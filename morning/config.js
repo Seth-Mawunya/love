@@ -12,8 +12,20 @@ window.MORNING = {
   yourName: "Chef",
   pageTitle: "🛵 Order for {name}",
 
-  // 🎵 The song you made for her
+  // 🎵 The song you made for her: plays softly from her first tap, all through the show
   song: { src: "music/song.mp3", title: "Miss Dorcy (A.K.A. Lovie)", artist: "by your Chef 👨🏾‍🍳", start: 0 },
+  songVolume: 0.4, // 0–1: how loud it plays under the sound effects
+
+  // 💍 The love song for the big reveal, played from YouTube.
+  //    To change it: open the song on YouTube, copy the code after "watch?v=" and put it first in the list.
+  //    The others are backups in case a video can't be played on other websites.
+  //    start = the second to start from (e.g. 0, or 32 to jump straight to the chorus)
+  finalSong: {
+    youtube: ["u2ah9tWTkmk", "byxFUKxhT3s"],
+    title: "Ordinary",
+    artist: "Alex Warren",
+    start: 0,
+  },
 
   // 📸 Photos in the order they drop in at the end
   photos: [

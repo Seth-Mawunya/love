@@ -308,6 +308,8 @@
 
   /* ---------- helpers ---------- */
   async function type(el, text, speed = 34, sound = 'tick') {
+    const tok = {};
+    el._typing = tok; // a newer type() on the same element stops this one
     el.classList.add('typing');
     if (reduce) {
       el.textContent = text;
@@ -315,6 +317,7 @@
       el.textContent = '';
       const chars = Array.from(text);
       for (let i = 0; i < chars.length; i++) {
+        if (el._typing !== tok) return;
         el.textContent += chars[i];
         if (i % 2 === 0 && chars[i] !== ' ') sfx[sound]();
         await sleep(/[.,!?…:]/.test(chars[i]) ? speed * 6 : speed);
@@ -1038,6 +1041,156 @@
     await tap(btn);
   }
 
+  /* ---------- 📼 our tapes: a camcorder montage ---------- */
+  async function tapes() {
+    const list = C.tapes || [];
+    if (!list.length) return;
+    const s = await show(`
+      <p class="eyebrow">${t(C.tapesEyebrow || 'Our tapes 📼')}</p>
+      <h2 class="title">${t(C.tapesTitle || 'Now showing: US')}</h2>
+      <div class="cam">
+        <div class="cam__screen">
+          <video class="cam__v is-on" muted playsinline preload="auto"></video>
+          <video class="cam__v" muted playsinline preload="auto"></video>
+          <div class="cam__grain" aria-hidden="true"></div>
+          <span class="cam__rec" aria-hidden="true">● REC</span>
+          <span class="cam__count" aria-hidden="true"></span>
+          <p class="cam__cap" aria-live="polite"></p>
+        </div>
+        <div class="cam__dots" aria-hidden="true">${list.map(() => '<i></i>').join('')}</div>
+      </div>
+      <div class="cam__ctrl">
+        <button class="btn btn--ghost cam__skip" type="button">⏭ Next clip</button>
+        <button class="btn cam__go" type="button" hidden>${t(C.tapesButton || 'Next')}</button>
+      </div>`, 'tapes');
+    const vids = [...s.querySelectorAll('.cam__v')];
+    const cap = $('.cam__cap', s);
+    const count = $('.cam__count', s);
+    const dots = [...s.querySelectorAll('.cam__dots i')];
+    const go = $('.cam__go', s);
+    const skip = $('.cam__skip', s);
+    let done = false;
+    let next = null; // resolves the current clip early
+    let front = 0;
+
+    const prime = (i) => { const v = vids[(front + 1) % 2]; if (list[i]) { v.src = list[i].src; v.load(); } };
+    vids[0].src = list[0].src;
+    skip.addEventListener('click', () => { sfx.pop(); next && next(); });
+    const leave = new Promise((r) => go.addEventListener('click', () => { done = true; next && next(); r(); }, { once: true }));
+    go.addEventListener('click', () => { sfx.pop(); buzz(20); }, { once: true });
+
+    (async () => {
+      for (let i = 0; i < list.length && !done; i++) {
+        const v = vids[front];
+        if (i > 0) {
+          vids.forEach((x) => x.classList.toggle('is-on', x === v));
+          sfx.shutter();
+          if (!reduce) { s.querySelector('.cam__screen').classList.remove('flick'); void v.offsetWidth; s.querySelector('.cam__screen').classList.add('flick'); }
+        }
+        vids[(front + 1) % 2].pause();
+        try { v.currentTime = 0; } catch (_) { /* not loaded */ }
+        v.play().catch(() => {});
+        dots.forEach((d, k) => d.classList.toggle('is-on', k <= i));
+        count.textContent = `${i + 1}/${list.length}`;
+        cap.textContent = '';
+        type(cap, fill(list[i].caption || ''), 26, 'blip');
+        prime(i + 1);
+        if (i === 2) { go.hidden = false; go.classList.add('pop'); }
+        await new Promise((r) => {
+          next = r;
+          const max = setTimeout(r, 10500);
+          v.onended = () => { clearTimeout(max); r(); };
+          v.onerror = () => { clearTimeout(max); setTimeout(r, 300); };
+        });
+        front = (front + 1) % 2;
+      }
+      if (done) return;
+      vids.forEach((v) => v.pause());
+      skip.hidden = true;
+      cap._typing = null; // stop the last caption mid-typing
+      cap.textContent = fill(C.tapesEnd || "That's a wrap 🎬");
+      s.querySelector('.cam__screen').classList.add('is-wrap');
+      sfx.fanfare();
+      confetti(50);
+      go.hidden = false;
+      go.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    })();
+    await leave;
+    vids.forEach((v) => { v.pause(); v.removeAttribute('src'); v.load(); });
+  }
+
+  /* ---------- 🎙️ voice notes she can play ---------- */
+  async function voice() {
+    const list = C.voiceNotes || [];
+    if (!list.length) return;
+    const s = await show(`
+      <p class="eyebrow">${t(C.voiceEyebrow || 'Voice notes')}</p>
+      <h2 class="title">${t(C.voiceTitle || 'Voice notes I kept')}</h2>
+      <p class="hint">${t(C.voiceHint || 'Tap ▶ to play')}</p>
+      <ul class="vns"></ul>
+      <button class="btn" type="button">${t(C.voiceButton || 'Next')}</button>`, 'voice');
+    const ul = $('.vns', s);
+    let playing = null;
+    const stopAll = () => {
+      if (!playing) return;
+      playing.audio.pause();
+      playing.li.classList.remove('is-playing');
+      playing.btn.textContent = '▶';
+      playing = null;
+    };
+    list.forEach((n, i) => {
+      const li = document.createElement('li');
+      li.className = `vn vn--${n.who === 'me' ? 'me' : 'her'}`;
+      li.style.setProperty('--i', i);
+      const bars = Array.from({ length: 28 }, () => `<i style="--h:${Math.round(rand(20, 100))}%"></i>`).join('');
+      li.innerHTML = `
+        <div class="vn__bubble">
+          <button class="vn__play" type="button" aria-label="Play voice note: ${t(n.caption || '')}">▶</button>
+          <span class="vn__wave" aria-hidden="true">${bars}<b class="vn__prog"></b></span>
+          <span class="vn__time" aria-hidden="true">0:00</span>
+        </div>
+        <p class="vn__cap">${t(n.caption || '')}<small>${t(n.who === 'me' ? '{me}' : '{name}')} · ${t(n.date || '')}</small></p>`;
+      const audio = new Audio();
+      audio.preload = 'metadata';
+      audio.src = n.src;
+      const btn = $('.vn__play', li);
+      const time = $('.vn__time', li);
+      const prog = $('.vn__prog', li);
+      const fmt = (x) => `${Math.floor(x / 60)}:${String(Math.floor(x % 60)).padStart(2, '0')}`;
+      audio.addEventListener('loadedmetadata', () => { if (isFinite(audio.duration)) time.textContent = fmt(audio.duration); });
+      audio.addEventListener('timeupdate', () => {
+        if (audio.duration) prog.style.width = `${(audio.currentTime / audio.duration) * 100}%`;
+        time.textContent = fmt(audio.currentTime);
+      });
+      audio.addEventListener('ended', () => {
+        stopAll();
+        li.classList.add('is-heard');
+        music.resume();
+        sfx.sparkle();
+        const [x, y] = center(btn);
+        burst(x, y, n.who === 'me' ? ['👨🏾‍🍳', '❤️'] : ['💖', '🥹', '✨'], 10);
+        prog.style.width = '100%';
+      });
+      btn.addEventListener('click', () => {
+        if (playing && playing.audio === audio) { stopAll(); music.resume(); return; }
+        stopAll();
+        sfx.pop();
+        buzz(15);
+        music.duck(0.04, 0.4);
+        audio.muted = sfx.muted;
+        audio.play().catch(() => {});
+        li.classList.add('is-playing');
+        btn.textContent = '❚❚';
+        playing = { audio, li, btn };
+      });
+      ul.append(li);
+      setTimeout(() => sfx.blip(i * 2), 500 + i * 120);
+    });
+    await tap($('.btn', s));
+    stopAll();
+    music.resume();
+  }
+
   /* ---------- 8. letter ---------- */
   async function letter() {
     const s = await show(`
@@ -1164,7 +1317,7 @@
 
   const photosReady = loadPhotos(C.photos || []); // start downloading photos straight away
 
-  const scenes = { gate, news, loading, wrapped, quiz, game, titles, letter, countdown, reveal };
+  const scenes = { gate, news, loading, wrapped, quiz, game, titles, tapes, voice, letter, countdown, reveal };
   const order = Object.keys(scenes);
   const from = new URLSearchParams(location.search).get('scene');
   const start = Math.max(0, order.indexOf(from));

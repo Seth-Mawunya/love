@@ -9,9 +9,11 @@ A good-morning show from her Chef 👨🏾‍🍳, built from our real chat. She
 5. ❓ **How well do you know us?** Six questions about real moments, with a score at the end. Then "Do you love your Chef?", where the **No** button runs away.
 6. 🍛 **Chef's Kitchen Rush:** a 15-second game. Tap the jollof and hearts and avoid the pepper.
 7. 📜 **Royal decree:** her titles (Professional Smile Maker, Voice Note Queen, Busy Body 😂…), stamped APPROVED.
-8. 📝 **The letter**, "Dear Nye Afɛnɔ", typed out line by line.
-9. 3️⃣ **Countdown**, then
-10. 🌅 **The reveal:** a flash, sunrise and confetti. "Miss Dorcy (A.K.A. Lovie)" starts playing and 13 photos drop in like polaroids.
+8. 📼 **Now showing: US:** a camcorder montage of 16 short clips (10 seconds at most, no sound), from the 21 August "first night" video to last night, including the best smiles from two video calls.
+9. 🎙️ **Voice notes I never deleted:** six of your voice notes as WhatsApp-style bubbles she taps to play.
+10. 📝 **The letter**, "Dear Nye Afɛnɔ", typed out line by line.
+11. 3️⃣ **Countdown**, then
+12. 🌅 **The reveal:** a flash, sunrise and confetti. "Ordinary" by Alex Warren starts playing and 13 photos drop in like polaroids.
 
 ## Change anything
 
@@ -22,7 +24,7 @@ All the words, photos and the song are in `config.js`.
 ## Try it yourself first
 
 Open the link with the sound on. To jump to one part, add `?scene=` to the link:
-`gate`, `news`, `loading`, `wrapped`, `quiz`, `game`, `titles`, `letter`, `countdown`, `reveal`.
+`gate`, `news`, `loading`, `wrapped`, `quiz`, `game`, `titles`, `tapes`, `voice`, `letter`, `countdown`, `reveal`.
 
 ## Send it
 

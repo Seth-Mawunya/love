@@ -204,6 +204,44 @@ window.MORNING = {
   titlesStamp: "APPROVED ✅",
   titlesButton: "Wait, there's more 👀",
 
+  // 📼 Our tapes: short clips (no sound; your song plays underneath). Max 10s each.
+  tapesEyebrow: "Exhibit A: the evidence 📼",
+  tapesTitle: "Now showing: US 🎬",
+  tapes: [
+    { src: "videos/01-first-night.mp4", caption: "21 Aug, 2:00 AM · the night it all started 🥹" },
+    { src: "videos/02-that-smile.mp4", caption: "24 Aug · that smile. That one. 😍" },
+    { src: "videos/03-braid-flip.mp4", caption: "3 Sep · the braid flip 💁🏾‍♀️" },
+    { src: "videos/04-vibe.mp4", caption: "3 Sep · outside looking like a whole vibe ✨" },
+    { src: "videos/05-blushing.mp4", caption: "3 Sep · blushing at me again 🙈" },
+    { src: "videos/06-spa-day.mp4", caption: "26 Sep · spa day, Customer edition 🥒😂" },
+    { src: "videos/07-today.mp4", caption: "3 Oct · “Today” 🤍" },
+    { src: "videos/08-dance-break.mp4", caption: "7 Nov · DANCE BREAK 💃🏾" },
+    { src: "videos/09-blue-light.mp4", caption: "15 Nov · blue-light baddie 💙" },
+    { src: "videos/10-face-filter.mp4", caption: "23 Nov · face-filter queen 🤪" },
+    { src: "videos/11-chef-ironed.mp4", caption: "25 Nov · Chef, freshly ironed 👨🏾‍🍳" },
+    { src: "videos/12-chef-on-the-move.mp4", caption: "28 Nov · Chef on the move ✌🏾" },
+    { src: "videos/13-your-chef.mp4", caption: "…and your Chef 😎" },
+    { src: "videos/14-bonnet-call.mp4", caption: "Bonnet o’clock video call 😂" },
+    { src: "videos/15-our-call.mp4", caption: "Our video call. Look at that smile. 📞❤️" },
+    { src: "videos/16-last-night.mp4", caption: "Last night, 3:28 AM 🧢🥹" },
+  ],
+  tapesEnd: "That’s a wrap. Starring: you. 🎬❤️",
+  tapesButton: "Play the voice notes 🎙️",
+
+  // 🎙️ Voice notes I kept. who: "her" or "me"
+  voiceEyebrow: "From the archives 🎙️",
+  voiceTitle: "Voice notes I never deleted",
+  voiceHint: "Tap ▶ to play",
+  voiceNotes: [
+    { src: "voice/4-we-love-you.m4a", who: "her", date: "28 Aug", caption: "“Okay, we love you.” · week three 💌" },
+    { src: "voice/2-singing.m4a", who: "her", date: "6 Sep, 1:39 AM", caption: "Customer sings 🎤 (I still replay this)" },
+    { src: "voice/3-blush.m4a", who: "her", date: "13 Sep, 2:49 AM", caption: "The one that made me blush 🙈" },
+    { src: "voice/6-sleep-early.m4a", who: "her", date: "16 Sep, 8:19 AM", caption: "Customer scolding Chef for not sleeping early 😂" },
+    { src: "voice/5-your-name.m4a", who: "me", date: "8 Oct", caption: "Me, explaining why I love your name 👨🏾‍🍳" },
+    { src: "voice/1-love-you-so-much.m4a", who: "her", date: "27 Sep, 2:54 AM", caption: "“I love you so, so, so, so much.” ❤️" },
+  ],
+  voiceButton: "Okay I'm emotional now 🥹",
+
   // 8. The letter
   letterTo: "Dear Nye Afɛnɔ,",
   letter: [

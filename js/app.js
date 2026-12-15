@@ -11,6 +11,7 @@ import * as update from './update.js';
 import * as love from './love.js';
 import * as together from './together.js';
 import * as voice from './voice.js';
+import { ICONS } from './icons.js';
 
 const THEME_KEY = 'sweetnest.theme';
 const THEMES = [['pink', 'Pink', '#c72c66'], ['lavender', 'Lavender', '#7046cf'], ['ocean', 'Ocean', '#1a6fa3'], ['sunset', 'Sunset', '#c24a17'], ['mint', 'Mint', '#187a5c']];
@@ -83,11 +84,11 @@ async function shareInvite(code) {
   }
 }
 
-const LOCATION_NOTE = '📍 Location sharing starts on: your love can see where you are when they tap “Where are you?” while Sweet Nest is open on your phone. You’ll get a note each time, and you can turn it off in the Us tab.';
+const LOCATION_NOTE = '📍 Location sharing starts on: your love can see where you are when they tap “Where are you?” while Sweet Nest is open on your phone. You’ll get a note each time, and you can turn it off in Settings.';
 
 // Open the nest that is now active. The first time we start the app here; after that a reload gives a clean start.
 function enterNest() {
-  history.replaceState(null, '', location.pathname + location.search + '#/home');
+  history.replaceState(null, '', location.pathname + location.search + '#/chat');
   if (started) location.reload();
   else startApp();
 }
@@ -223,7 +224,7 @@ function renderWelcome({ adding = false } = {}) {
   bindInstall(app);
   bindCopyCode(app);
   app.querySelector('#back')?.addEventListener('click', () => {
-    history.replaceState(null, '', location.pathname + location.search + '#/home');
+    history.replaceState(null, '', location.pathname + location.search + '#/chat');
     location.reload();
   });
 
@@ -353,22 +354,33 @@ function bindInstall(root) {
 
 /* ---------------- app shell ---------------- */
 
+// Like an iPhone app: the chat comes first. "Where" opens from the chat's top bar or the + tray.
 const TABS = [
-  ['home', '🏠', 'Home'],
-  ['chat', '💬', 'Chat'],
-  ['love', '💌', 'Love'],
-  ['where', '📍', 'Where'],
-  ['games', '🎮', 'Games'],
-  ['settings', '⚙️', 'Us'],
+  ['chat', 'chat', 'Chat'],
+  ['home', 'heart', 'Us'],
+  ['games', 'games', 'Games'],
+  ['love', 'letter', 'Love'],
+  ['settings', 'gear', 'Settings'],
 ];
+const ROUTES = [...TABS.map((t) => t[0]), 'where'];
 
 let started = false;
 
 function startApp() {
   app.innerHTML = `
     <div class="shell">
-      <header class="topbar">
+      <header class="topbar" id="topbar">
+        <a class="topbar__back" id="back" href="#/chat" hidden>${ICONS.back}<span>Chat</span></a>
         <h1 class="topbar__title" id="title">Sweet Nest</h1>
+        <a class="contact" id="contact" href="#/home" hidden aria-label="Open Us">
+          <span class="contact__avatar avatar--${store.them()}" id="contact-avatar" aria-hidden="true"></span>
+          <span class="contact__name"><span id="contact-name"></span>${ICONS.chevron}</span>
+          <span class="contact__status" id="contact-status"></span>
+        </a>
+        <div class="topbar__actions" id="actions" hidden>
+          <a class="icon-btn" href="#/where" aria-label="Where are you?">${ICONS.pin}</a>
+          <button class="icon-btn" type="button" id="call-btn" aria-label="Voice call">${ICONS.phone}</button>
+        </div>
         <span class="pill" id="status" role="status"></span>
       </header>
       <main class="view" id="view"></main>
@@ -376,12 +388,17 @@ function startApp() {
       <nav class="tabbar" aria-label="Main">
         ${TABS.map(
           ([id, icon, label]) =>
-            `<a href="#/${id}" data-route="${id}"><span class="tabbar__icon" aria-hidden="true">${icon}</span><span>${label}</span>${
+            `<a href="#/${id}" data-route="${id}"><span class="tabbar__icon" aria-hidden="true">${ICONS[icon]}</span><span>${label}</span>${
               id === 'chat' ? '<span class="badge" id="unread" hidden></span>' : ''
             }</a>`
         ).join('')}
       </nav>
     </div>`;
+
+  document.getElementById('call-btn').addEventListener('click', () => {
+    if (voice.inCall()) return toast('You’re already on a call 📞');
+    voice.start();
+  });
 
   if (!started) {
     started = true;
@@ -443,8 +460,8 @@ const appApi = {
 };
 
 function parseHash() {
-  const [route = 'home', arg = ''] = location.hash.replace(/^#\/?/, '').split('/');
-  return { route: TABS.some((t) => t[0] === route) ? route : 'home', arg };
+  const [route = 'chat', arg = ''] = location.hash.replace(/^#\/?/, '').split('/');
+  return { route: ROUTES.includes(route) ? route : 'chat', arg };
 }
 
 function render() {
@@ -455,6 +472,7 @@ function render() {
   current.cleanup?.();
   current = { route, arg, cleanup: null };
   view.className = 'view';
+  document.querySelector('.shell')?.setAttribute('data-route', route);
   view.innerHTML = '';
   view.scrollTop = 0;
   document.querySelectorAll('.tabbar a').forEach((a) => {
@@ -471,9 +489,20 @@ function refreshTitle() {
   const t = document.getElementById('title');
   if (!t) return;
   const them = store.nameOf(store.them());
-  const titles = { home: 'Sweet Nest', chat: `${store.emojiOf(store.them())} ${them}`, where: 'Where are you?', love: 'Love notes 💌', games: 'Play together', settings: 'Us two' };
+  const titles = { home: 'Us', chat: them, where: 'Location', love: 'Love Notes', games: 'Games', settings: 'Settings' };
+  const isChat = current.route === 'chat';
   t.textContent = titles[current.route] || 'Sweet Nest';
   document.title = `Sweet Nest · ${t.textContent}`;
+  // The chat gets an iMessage-style header: their picture and name in the middle, call and location on the right.
+  t.hidden = isChat;
+  document.getElementById('contact').hidden = !isChat;
+  document.getElementById('actions').hidden = !isChat;
+  document.getElementById('status').hidden = isChat;
+  document.getElementById('back').hidden = current.route !== 'where';
+  document.getElementById('topbar').classList.toggle('topbar--chat', isChat);
+  document.getElementById('contact-avatar').textContent = store.emojiOf(store.them());
+  document.getElementById('contact-name').textContent = them;
+  renderStatus(link.getPresence());
 }
 
 // Just one calm answer: together or not. Nothing shows until it's clear, so opening the app doesn't flicker.
@@ -490,6 +519,11 @@ function renderStatus(p) {
   const [cls, label] = map[p] || ['pill--quiet', '…'];
   el.className = 'pill ' + cls;
   el.textContent = label;
+  const sub = document.getElementById('contact-status');
+  if (sub) {
+    sub.textContent = p === 'together' ? 'Here now' : p === 'offline' ? 'You’re offline' : lastHere();
+    sub.classList.toggle('contact__status--on', p === 'together');
+  }
   if (current.route === 'home') {
     const heart = document.querySelector('.couple__heart');
     heart?.classList.toggle('couple__heart--away', p !== 'together');
@@ -504,6 +538,11 @@ function renderUnread() {
   const n = store.get().unread;
   b.hidden = !n;
   b.textContent = n > 9 ? '9+' : String(n);
+}
+
+function lastHere() {
+  const last = store.get().lastSeen;
+  return last ? `Last here ${ago(last)}` : 'Hasn’t opened Sweet Nest yet';
 }
 
 function seenText() {

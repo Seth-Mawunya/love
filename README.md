@@ -17,14 +17,14 @@ A tiny web app just for two: live chat, love buzzes, "Where are you?" location o
 
 | | |
 |---|---|
-| 💬 Chat | Live messages, typing indicator, photos, voice notes, and double-tap to ❤️ a message. Everything arrives even when the other app is closed: it waits in your mailbox for up to 30 days. |
+| 💬 Chat | Opens first, and looks and feels like iMessage: bubbles in love pink, typing dots, Sent/Delivered, big emoji, tap a message to see its time, double-tap to ❤️ it. The **+** button holds photos, kisses, hugs, games and location; 📍 and 📞 sit at the top. Voice notes from the 🎤 in the message box. Everything arrives even when the other app is closed: it waits in your mailbox for up to 30 days. |
 | 💗 Buzzes | Thinking of you, kiss, hug, miss you: floating hearts and a vibration (Android). |
-| 📍 Where are you? | Tap to ask. Location sharing starts on for new nests, so their phone answers by itself and shows them a note that you looked. Each person can turn it off in **Us**, and then their phone asks them first. Shows both pins, the distance and "Open in Maps". |
+| 📍 Where are you? | Tap to ask. Location sharing starts on for new nests, so their phone answers by itself and shows them a note that you looked. Each person can turn it off in **Settings**, and then their phone asks them first. Shows both pins, the distance and "Open in Maps". |
 | 🎮 Games | Draw & Guess, Two Truths & a Lie, Word Duel (Wordle for two), Truth or Dare (Sweet, Flirty, Deep, and a 🔞 Naughty level that unlocks only when you **both** switch it on), Plan Our Visit, Memory Match, Rock Paper Scissors, Tic-Tac-Toe, Connect Four, Draw Together, How Well Do You Know Me?, Would You Rather. Turn games also work apart: make your move and your love plays theirs later. Tap **📞 Talk** in any game for a voice call that keeps going while you switch games, or use the little chat under the game. |
-| 🏠 Home | Days together and a countdown to your next special day, a 🔥 streak of days you were both in the app, moods, a question of the day, and “Hold the heart together”: when you both hold it, your phones glow and vibrate like a heartbeat. |
+| 💞 Us | Days together and a countdown to your next special day, a 🔥 streak of days you were both in the app, moods, a question of the day, and “Hold the heart together”: when you both hold it, your phones glow and vibrate like a heartbeat. |
 | 🎨 Colours | Pink, Lavender, Ocean, Sunset or Mint, each with a dark mode. |
-| 🔔 Notifications | Built in: tap **Turn on notifications** (on Home or in **Us**) to get notified of messages, buzzes, game moves and location requests while Sweet Nest is closed. On iPhone it works from the Home Screen app (iOS 16.4+). Phones that can't do it can use the free [ntfy](https://ntfy.sh) app instead. |
-| 🪺 My nests | One phone can hold several nests, each with its own code, partner, chat and games. Add, open or leave them in the **Us** tab. Only the open nest is connected. |
+| 🔔 Notifications | Built in: tap **Turn on notifications** (on the **Us** tab or in **Settings**) to get notified of messages, buzzes, game moves and location requests while Sweet Nest is closed. On iPhone it works from the Home Screen app (iOS 16.4+). Phones that can't do it can use the free [ntfy](https://ntfy.sh) app instead. |
+| 🪺 My nests | One phone can hold several nests, each with its own code, partner, chat and games. Add, open or leave them in **Settings**. Only the open nest is connected. |
 | ⚙️ Us | Either of you can edit both names and emojis. Location, notification and sound settings. |
 
 ## Good to know

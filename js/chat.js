@@ -4,6 +4,7 @@ import * as media from './media.js';
 import { esc, toast, hearts, vibrate, chime, time } from './ui.js';
 import * as push from './push.js';
 import * as mailbox from './mailbox.js';
+import { ICONS } from './icons.js';
 
 const BUZZ_TEXT = {
   love: ['💗', 'is thinking of you', 'You sent “thinking of you”'],
@@ -16,6 +17,21 @@ const BUZZ_TEXT = {
 const KINDS = ['text', 'buzz', 'photo', 'voice'];
 const REACT = '❤️';
 const DOUBLE_TAP_MS = 350;
+const GROUP_MS = 3 * 60000; // messages from the same person this close together sit in one group, like iMessage
+const STAMP_MS = 60 * 60000; // a centred time line shows after an hour of quiet
+// Only emoji (up to 3) shows big with no bubble, like iMessage
+const BIG_EMOJI = /^(?:\p{Extended_Pictographic}(?:\uFE0F|\u200D\p{Extended_Pictographic}|\p{Emoji_Modifier})*\s*){1,3}$/u;
+// The + tray: little extras, like the apps row in iMessage
+const TRAY = [
+  ['photo', ICONS.camera, 'Photos'],
+  ['buzz:love', '💗', 'Thinking of you'],
+  ['buzz:kiss', '😘', 'Kiss'],
+  ['buzz:hug', '🤗', 'Hug'],
+  ['buzz:miss', '🥺', 'Miss you'],
+  ['go:#/games', '🎮', 'Games'],
+  ['go:#/where', '📍', 'Location'],
+  ['go:#/love', '💌', 'Love notes'],
+];
 
 let api;
 let typingTimer = null;
@@ -252,25 +268,33 @@ function dayLabel(ts) {
 
 const fmtDur = (s) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
 
-function messageHtml(m, me) {
+function messageHtml(m, me, { tail, status }) {
   const mine = m.from === me;
   let body;
+  let cls = '';
   if (m.kind === 'buzz') {
     const [emoji, words, mineWords] = BUZZ_TEXT[m.text] || BUZZ_TEXT.love;
-    body = `<p class="msg__bubble">${emoji} ${esc(mine ? mineWords : `${store.nameOf(m.from)} ${words}`)}</p>`;
+    cls = 'msg--buzz';
+    body = `<div class="msg__buzz"><span class="msg__buzz-emoji" aria-hidden="true">${emoji}</span><span class="msg__buzz-text">${esc(mine ? mineWords : `${store.nameOf(m.from)} ${words}`)}</span></div>`;
   } else if (m.kind === 'photo') {
+    cls = 'msg--photo';
     body = `<button type="button" class="msg__photo" data-open="${esc(m.media)}"><img data-media="${esc(m.media)}" alt="Photo from ${esc(store.nameOf(m.from))}"></button>`;
   } else if (m.kind === 'voice') {
-    body = `<div class="msg__bubble msg__voice">🎤 ${fmtDur(m.dur || 0)}<audio controls preload="metadata" data-media="${esc(m.media)}"></audio></div>`;
+    body = `<div class="msg__bubble msg__voice"><span>${ICONS.mic} ${fmtDur(m.dur || 0)}</span><audio controls preload="metadata" data-media="${esc(m.media)}"></audio></div>`;
+  } else if (BIG_EMOJI.test((m.text || '').trim())) {
+    cls = 'msg--emoji';
+    body = `<p class="msg__emoji">${esc(m.text.trim())}</p>`;
   } else {
     body = `<p class="msg__bubble">${esc(m.text)}</p>`;
   }
   const reacts = Object.values(m.react || {});
-  const tick = mine ? (m.st === 'queued' ? ' · ✓' : ' · ✓✓') : '';
-  return `<li class="msg ${mine ? 'msg--me' : ''} ${m.kind === 'buzz' ? 'msg--buzz' : ''}" data-id="${esc(m.id)}">
-    ${body}
-    ${reacts.length ? `<span class="msg__react" aria-label="Reactions">${reacts.join('')}</span>` : ''}
-    <span class="msg__meta">${time(m.ts)}${tick}</span>
+  return `<li class="msg ${mine ? 'msg--me' : 'msg--them'} ${cls} ${tail ? 'msg--tail' : ''}" data-id="${esc(m.id)}">
+    <div class="msg__wrap">
+      ${body}
+      ${reacts.length ? `<span class="msg__react" aria-label="Loved">${reacts.join('')}</span>` : ''}
+    </div>
+    <span class="msg__time">${time(m.ts)}</span>
+    ${status ? `<span class="msg__status">${status}</span>` : ''}
   </li>`;
 }
 
@@ -289,27 +313,32 @@ function openPhoto(id) {
 }
 
 export function render(view) {
-  view.classList.add('view--fill');
+  view.classList.add('view--fill', 'view--chat');
   const them = store.them();
   view.innerHTML = `
     <section class="chat" aria-label="Chat with ${esc(store.nameOf(them))}">
       <ol class="chat__list" id="msgs"></ol>
-      <p class="chat__typing" id="typing" aria-live="polite"></p>
-      <form class="chat__form" id="chat-form">
-        <label class="btn btn--icon" title="Send a photo">
-          <span aria-hidden="true">📷</span><span class="sr-only">Send a photo</span>
-          <input type="file" accept="image/*" id="photo" hidden>
-        </label>
-        <button class="btn btn--icon" type="button" id="mic" title="Record a voice note"><span aria-hidden="true">🎤</span><span class="sr-only">Record a voice note</span></button>
-        <label class="sr-only" for="msg">Message</label>
-        <input class="input" id="msg" autocomplete="off" maxlength="2000" placeholder="Say something sweet…" enterkeyhint="send">
-        <button class="btn btn--primary" type="submit">Send</button>
+      <div class="typing" id="typing" hidden><span class="typing__dots" aria-hidden="true"><i></i><i></i><i></i></span><span class="sr-only" aria-live="polite" id="typing-text"></span></div>
+      <div class="tray" id="tray" hidden>
+        ${TRAY.map(([k, icon, label]) =>
+          k === 'photo'
+            ? `<label class="tray__item"><span class="tray__icon tray__icon--photo">${icon}</span><span>${label}</span><input type="file" accept="image/*" id="photo" hidden></label>`
+            : `<button type="button" class="tray__item" data-tray="${k}"><span class="tray__icon">${icon}</span><span>${label}</span></button>`
+        ).join('')}
+      </div>
+      <form class="composer" id="chat-form">
+        <button class="composer__plus" type="button" id="plus" aria-label="More: photos, kisses, games" aria-expanded="false" aria-controls="tray">${ICONS.plus}</button>
+        <div class="composer__field">
+          <label class="sr-only" for="msg">Message</label>
+          <input id="msg" autocomplete="off" maxlength="2000" placeholder="Message ${esc(store.nameOf(them))}" enterkeyhint="send">
+          <button class="composer__send" type="submit" id="send" aria-label="Send" hidden>${ICONS.up}</button>
+          <button class="composer__mic" type="button" id="mic" aria-label="Record a voice note">${ICONS.mic}</button>
+        </div>
       </form>
       <div class="rec" id="rec" hidden>
-        <span class="rec__dot" aria-hidden="true"></span>
-        <span id="rec-time">0:00</span>
-        <button class="btn btn--ghost" type="button" id="rec-cancel">Cancel</button>
-        <button class="btn btn--primary" type="button" id="rec-send">Send 🎤</button>
+        <button class="composer__plus" type="button" id="rec-cancel" aria-label="Cancel voice note">✕</button>
+        <div class="rec__pill"><span class="rec__dot" aria-hidden="true"></span><span id="rec-time">0:00</span><span class="rec__hint">Recording…</span></div>
+        <button class="composer__send composer__send--big" type="button" id="rec-send" aria-label="Send voice note">${ICONS.up}</button>
       </div>
     </section>`;
 
@@ -345,15 +374,18 @@ export function render(view) {
       list.innerHTML = `<li class="chat__empty">No messages yet.<br>Send ${esc(store.nameOf(them))} something sweet 💌<br><br><small>Messages, photos and voice notes arrive even when ${esc(store.nameOf(them))}’s app is closed. Double-tap a message to ❤️ it.</small></li>`;
       return;
     }
-    let lastDay = '';
     let html = '';
-    msgs.forEach((m) => {
-      const day = dayLabel(m.ts);
-      if (day !== lastDay) {
-        html += `<li class="chat__day">${day}</li>`;
-        lastDay = day;
+    let lastMine = -1;
+    msgs.forEach((m, i) => { if (m.from === me && m.kind !== 'buzz') lastMine = i; });
+    msgs.forEach((m, i) => {
+      const prev = msgs[i - 1];
+      const next = msgs[i + 1];
+      if (!prev || dayLabel(prev.ts) !== dayLabel(m.ts) || m.ts - prev.ts > STAMP_MS) {
+        html += `<li class="chat__day"><strong>${dayLabel(m.ts)}</strong> ${time(m.ts)}</li>`;
       }
-      html += messageHtml(m, me);
+      const joined = next && next.from === m.from && next.kind !== 'buzz' && next.ts - m.ts < GROUP_MS && dayLabel(next.ts) === dayLabel(m.ts);
+      const status = i === lastMine ? (m.st === 'queued' ? 'Sent' : 'Delivered') : '';
+      html += messageHtml(m, me, { tail: !joined, status });
     });
     const nearBottom = list.scrollHeight - list.scrollTop - list.clientHeight < 120;
     list.innerHTML = html;
@@ -389,14 +421,52 @@ export function render(view) {
     }
     lastTap = { id: li.dataset.id, at: now };
     const photo = e.target.closest('[data-open]');
-    if (photo) setTimeout(() => lastTap.id === li.dataset.id && openPhoto(photo.dataset.open), DOUBLE_TAP_MS);
+    setTimeout(() => {
+      if (lastTap.id !== li.dataset.id) return; // it was a double tap
+      if (photo) openPhoto(photo.dataset.open);
+      else li.classList.toggle('msg--show-time'); // tap a message to see when it was sent
+    }, DOUBLE_TAP_MS);
   });
 
+  const typingText = view.querySelector('#typing-text');
   onTyping = () => {
-    typing.textContent = `${store.nameOf(them)} is typing…`;
+    const stick = list.scrollHeight - list.scrollTop - list.clientHeight < 120;
+    typing.hidden = false;
+    typingText.textContent = `${store.nameOf(them)} is typing…`;
+    if (stick) list.scrollTop = list.scrollHeight;
     clearTimeout(typingTimer);
-    typingTimer = setTimeout(() => { typing.textContent = ''; }, 3500);
+    typingTimer = setTimeout(() => { typing.hidden = true; typingText.textContent = ''; }, 3500);
   };
+
+  // send arrow when there's text, microphone when empty (like iMessage)
+  const sendBtn = view.querySelector('#send');
+  const micBtn = view.querySelector('#mic');
+  const paintSend = () => {
+    const has = !!input.value.trim();
+    sendBtn.hidden = !has;
+    micBtn.hidden = has;
+  };
+  input.addEventListener('input', paintSend);
+
+  // + tray
+  const tray = view.querySelector('#tray');
+  const plus = view.querySelector('#plus');
+  const showTray = (on) => {
+    tray.hidden = !on;
+    plus.setAttribute('aria-expanded', String(on));
+    plus.classList.toggle('composer__plus--open', on);
+  };
+  plus.addEventListener('click', () => showTray(tray.hidden));
+  input.addEventListener('focus', () => showTray(false));
+  tray.addEventListener('click', (e) => {
+    const b = e.target.closest('[data-tray]');
+    if (!b) return;
+    const [kind, arg] = b.dataset.tray.split(/:(.*)/);
+    showTray(false);
+    if (kind === 'buzz') sendBuzz(arg);
+    else if (kind === 'go') api.go(arg);
+  });
+  view.querySelector('#photo').addEventListener('click', () => setTimeout(() => showTray(false), 300));
 
   input.addEventListener('input', () => {
     if (Date.now() - lastTypingSent > 2500) {
@@ -411,6 +481,7 @@ export function render(view) {
     if (!text) return;
     sendText(text);
     input.value = '';
+    paintSend();
     input.focus();
     list.scrollTop = list.scrollHeight;
   });
@@ -435,6 +506,7 @@ export function render(view) {
   const showRec = (on) => {
     recBar.hidden = !on;
     form.hidden = on;
+    if (on) showTray(false);
     clearInterval(recTimer);
     if (on) {
       const t = view.querySelector('#rec-time');

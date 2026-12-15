@@ -1,7 +1,7 @@
 // Notifications when the app is closed. Built in: the phone gives Sweet Nest a private notification
 // address, the app leaves it on our own server (server/), and the server rings it when your love
 // sends something. No extra app needed. On iPhone this works once Sweet Nest is on the Home Screen (iOS 16.4+).
-// Older phones can still use the free ntfy app instead (see the Us tab); it's used when built-in isn't set up.
+// Older phones can still use the free ntfy app instead (see Settings); it's used when built-in isn't set up.
 import * as store from './store.js';
 import * as link from './link.js';
 import { isIOS, isStandalone } from './ui.js';

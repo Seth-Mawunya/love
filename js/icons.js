@@ -15,5 +15,6 @@ export const ICONS = {
   mic: svg('<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21"/>'),
   camera: svg('<path d="M4 7.5h3l1.5-2.5h7L17 7.5h3a1 1 0 0 1 1 1V18a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V8.5a1 1 0 0 1 1-1z"/><circle cx="12" cy="13" r="3.4"/>'),
   back: svg('<path d="M15 4.5 7.5 12l7.5 7.5"/>', 'stroke-width="2.4"'),
+  music: svg('<path d="M9 18.5V5.8l11-2.3v12.7"/><circle cx="6.5" cy="18.5" r="2.5"/><circle cx="17.5" cy="16.2" r="2.5"/>'),
   chevron: svg('<path d="m9 5.5 6.5 6.5L9 18.5"/>', 'stroke-width="2.4"'),
 };

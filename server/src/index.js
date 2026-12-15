@@ -28,11 +28,54 @@ const json = (data, status = 200) =>
 const fail = (error, status = 400) => json({ error }, status);
 const text = (body) => new Response(body, { headers: { ...CORS, 'Content-Type': 'text/plain; charset=utf-8' } });
 
+// Song search for "Listen together": YouTube's own search page, boiled down to id, title, channel and length.
+// No account or key needed. Results are cached for a day so the same search is instant the second time.
+async function songSearch(req) {
+  const q = (new URL(req.url).searchParams.get('q') || '').trim().slice(0, 100);
+  if (!q) return json({ items: [] });
+  const cacheKey = new Request('https://cache.sweetnest/yt?q=' + encodeURIComponent(q.toLowerCase()));
+  const cache = caches.default;
+  const hit = await cache.match(cacheKey);
+  if (hit) return hit;
+  let items = [];
+  try {
+    const r = await fetch('https://www.youtube.com/results?sp=EgIQAQ%253D%253D&search_query=' + encodeURIComponent(q), {
+      headers: {
+        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36',
+        'Accept-Language': 'en-US,en;q=0.9',
+        Cookie: 'CONSENT=YES+1',
+      },
+    });
+    const html = await r.text();
+    const i = html.indexOf('var ytInitialData = ');
+    const j = html.indexOf(';</script>', i);
+    if (i < 0 || j < 0) return fail('search unavailable', 502);
+    const walk = (o) => {
+      if (!o || typeof o !== 'object' || items.length >= 15) return;
+      const v = o.videoRenderer;
+      if (v?.videoId && v.lengthText) {
+        items.push({ id: v.videoId, title: v.title?.runs?.[0]?.text || '', by: v.ownerText?.runs?.[0]?.text || '', len: v.lengthText.simpleText || '' });
+        return;
+      }
+      for (const k in o) walk(o[k]);
+    };
+    walk(JSON.parse(html.slice(i + 20, j)));
+  } catch {
+    return fail('search unavailable', 502);
+  }
+  const res = new Response(JSON.stringify({ items }), {
+    headers: { ...CORS, 'Content-Type': 'application/json', 'Cache-Control': 'public, max-age=86400' },
+  });
+  if (items.length) await cache.put(cacheKey, res.clone());
+  return res;
+}
+
 export default {
   async fetch(req, env) {
     if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: CORS });
     const parts = new URL(req.url).pathname.split('/').filter(Boolean);
     if (!parts.length) return json({ ok: true, app: 'sweetnest-box' });
+    if (parts[0] === 'yt' && req.method === 'GET') return songSearch(req);
     if (parts[0] !== 'n' || !NEST_RE.test(parts[1] || '')) return fail('not found', 404);
     try {
       return await env.NEST.get(env.NEST.idFromName(parts[1])).fetch(req);

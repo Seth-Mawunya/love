@@ -30,7 +30,8 @@ button, input, select, textarea { font: inherit; color: inherit; }
 /* ---------- shell ---------- */
 .shell {
   display: grid;
-  grid-template-rows: auto 1fr auto auto; /* top bar, screen, call bar (only during a call), tabs */
+  grid-template-rows: auto 1fr auto auto auto; /* top bar, screen, music, call bar (only during a call), tabs */
+  grid-template-columns: minmax(0, 1fr); /* long song titles never widen the screen */
   height: 100dvh;
   max-width: var(--content-max);
   margin: 0 auto;
@@ -1325,7 +1326,7 @@ dialog.sheet--form { padding: 0; overflow: hidden; }
 .us-card__status--on { color: var(--c-ok); }
 
 /* round buttons under the name, like Message / Call / Video in Contacts */
-.quick { display: grid; grid-template-columns: repeat(4, 1fr); gap: var(--space-2); width: 100%; margin-top: var(--space-3); }
+.quick { display: grid; grid-template-columns: repeat(5, 1fr); gap: var(--space-2); width: 100%; margin-top: var(--space-3); }
 .quick__btn {
   display: flex; flex-direction: column; align-items: center; gap: 4px;
   padding: var(--space-2) 0 6px;
@@ -1345,3 +1346,59 @@ dialog.sheet--form { padding: 0; overflow: hidden; }
 .card--tip__text { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .card--tip__text small { color: var(--c-muted); font-size: var(--fs-xs); }
 .us-card__faces .couple__heart--away { opacity: 1; }
+
+/* ---------- Listen together: a mini player above the tabs, like Apple Music ---------- */
+.tunebar {
+  display: flex; align-items: center; gap: var(--space-3);
+  margin: 0 var(--space-2) var(--space-2);
+  padding: 6px var(--space-2) 6px 6px;
+  border-radius: 14px;
+  background: var(--c-surface);
+  box-shadow: 0 2px 12px rgba(0, 0, 0, 0.14);
+}
+.tunebar[hidden] { display: none; }
+.tunebar { min-width: 0; }
+.tunebar__video {
+  position: relative; flex: none;
+  width: 64px; height: 36px; border-radius: 8px; overflow: hidden;
+  background: var(--c-surface-2);
+}
+.tunebar__video iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; pointer-events: none; }
+.tunebar__art { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.tunebar__art[hidden] { display: none; }
+/* When the phone needs a tap to start the sound, the video grows so its ▶ is easy to hit. */
+.tunebar--tap { flex-wrap: wrap; }
+.tunebar__video--big { width: 100%; height: auto; aspect-ratio: 16 / 9; order: -1; }
+.tunebar__video--big iframe { pointer-events: auto; }
+.tunebar__text {
+  flex: 1; min-width: 0;
+  display: flex; flex-direction: column; align-items: flex-start;
+  border: 0; background: none; padding: 0; color: var(--c-text);
+  font: inherit; text-align: left; cursor: pointer;
+}
+.tunebar__text strong, .tunebar__text small { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tunebar__text strong { font-size: var(--fs-s); font-weight: 600; }
+.tunebar__text small { font-size: var(--fs-xs); color: var(--c-muted); }
+.tunebar__btns { display: flex; align-items: center; gap: 2px; flex: none; }
+.tunebar__btn {
+  display: grid; place-items: center;
+  width: 40px; height: 40px; border: 0; border-radius: 50%;
+  background: none; color: var(--c-text); font-size: 1.1rem; cursor: pointer;
+}
+.tunebar__btn:active { background: var(--c-surface-2); }
+.tunebar__btn--x { color: var(--c-muted); font-size: 0.95rem; }
+
+/* song search sheet */
+dialog.sheet--tall .sheet__body { min-height: 55vh; }
+.tune-results { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+.tune-row {
+  display: flex; align-items: center; gap: var(--space-3);
+  width: 100%; padding: 6px 0; border: 0; background: none;
+  color: var(--c-text); font: inherit; text-align: left; cursor: pointer;
+}
+.tune-row:active { opacity: 0.6; }
+li + li .tune-row { border-top: 0.5px solid var(--c-sep); }
+.tune-row__art { width: 64px; height: 36px; flex: none; border-radius: 6px; object-fit: cover; background: var(--c-surface-2); }
+.tune-row__text { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.tune-row__text strong { font-size: var(--fs-s); font-weight: 600; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.tune-row__text small { font-size: var(--fs-xs); color: var(--c-muted); }

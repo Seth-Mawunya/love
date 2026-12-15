@@ -6,6 +6,7 @@ import { esc, toast, ask, isStandalone, isIOS, ago } from './ui.js';
 import * as chat from './chat.js';
 import * as where from './where.js';
 import * as games from './games/index.js';
+import * as tune from './tune.js';
 import * as push from './push.js';
 import * as update from './update.js';
 import * as love from './love.js';
@@ -414,6 +415,7 @@ function startApp() {
         <span class="pill" id="status" role="status"></span>
       </header>
       <main class="view" id="view"></main>
+      <div class="tunebar" id="tunebar" hidden></div>
       <div class="callbar" id="callbar" hidden></div>
       <nav class="tabbar" aria-label="Main">
         ${TABS.map(
@@ -438,6 +440,7 @@ function startApp() {
     where.init(appApi);
     games.init(appApi);
     together.init(appApi);
+    tune.init(appApi);
     voice.init();
     link.on('_open', () => {
       store.markMet();
@@ -630,6 +633,7 @@ function renderHome(view) {
       <nav class="quick" aria-label="Quick actions">
         <a class="quick__btn" href="#/chat"><span class="quick__icon" aria-hidden="true">${ICONS.chat}${unread ? `<span class="badge">${unread}</span>` : ''}</span>Message</a>
         <button class="quick__btn" type="button" id="quick-call"><span class="quick__icon" aria-hidden="true">${ICONS.phone}</span>Call</button>
+        <button class="quick__btn" type="button" id="quick-music"><span class="quick__icon" aria-hidden="true">${ICONS.music}</span>Music</button>
         <a class="quick__btn" href="#/where"><span class="quick__icon" aria-hidden="true">${ICONS.pin}</span>Location</a>
         <a class="quick__btn" href="#/games"><span class="quick__icon" aria-hidden="true">${ICONS.games}</span>Play</a>
       </nav>
@@ -649,6 +653,7 @@ function renderHome(view) {
 
   view.querySelectorAll('[data-edit]').forEach((b) => b.addEventListener('click', () => appApi.go('#/settings')));
   view.querySelector('#quick-call').addEventListener('click', () => document.getElementById('call-btn').click());
+  view.querySelector('#quick-music').addEventListener('click', () => tune.open());
   view.querySelectorAll('[data-buzz]').forEach((b) =>
     b.addEventListener('click', () => chat.sendBuzz(b.dataset.buzz))
   );

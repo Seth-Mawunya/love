@@ -1,5 +1,5 @@
 // Changed by bump.ps1 on every release. Phones compare this with the live copy to know an update is out.
-export const APP_VERSION = '20261215-084714';
+export const APP_VERSION = '20261215-085757';
 
 // Files refreshed before the app reloads into a new version.
 export const FILES = [
@@ -20,6 +20,7 @@ export const FILES = [
   'js/haptic.js',
   'js/points.js',
   'js/where.js',
+  'js/tune.js',
   'js/push.js',
   'js/server.js',
   'js/voice.js',

@@ -6,6 +6,7 @@ import * as push from './push.js';
 import * as mailbox from './mailbox.js';
 import { ICONS } from './icons.js';
 import * as sfx from './sound.js';
+import * as tune from './tune.js';
 
 const BUZZ_TEXT = {
   love: ['💗', 'is thinking of you', 'You sent “thinking of you”'],
@@ -31,6 +32,7 @@ const TRAY = [
   ['buzz:kiss', '😘', 'Kiss'],
   ['buzz:hug', '🤗', 'Hug'],
   ['buzz:miss', '🥺', 'Miss you'],
+  ['tune', '🎵', 'Listen together'],
   ['go:#/games', '🎮', 'Games'],
   ['go:#/where', '📍', 'Location'],
   ['go:#/love', '💌', 'Love notes'],
@@ -544,6 +546,7 @@ export function render(view) {
     showTray(false);
     if (kind === 'buzz') sendBuzz(arg);
     else if (kind === 'go') api.go(arg);
+    else if (kind === 'tune') tune.open();
   });
   view.querySelector('#photo').addEventListener('click', () => setTimeout(() => showTray(false), 300));
 

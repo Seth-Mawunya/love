@@ -60,13 +60,28 @@ const cleanCode = (s) => String(s || '').toUpperCase().replace(/[^A-Z0-9]/g, '')
 const prettyCode = (c) => c.slice(0, 4) + '-' + c.slice(4);
 
 function inviteText(code) {
+  const nest = store.nestName();
+  const from = store.nameOf(store.me());
+  const extra = `&from=${encodeURIComponent(from)}${nest ? `&nest=${encodeURIComponent(nest)}` : ''}`;
   return (
-    `💕 Join me on Sweet Nest!\n\n` +
+    `💕 Join me on Sweet Nest${nest ? `, in our nest “${nest}”` : ''}!\n\n` +
     `Our code: ${prettyCode(code)}\n\n` +
     `Already have Sweet Nest on your Home Screen? Copy the code, open the app and tap “Paste code”.\n\n` +
-    `Not yet? Open ${SITE}#join=${code} and follow the steps.`
+    `Not yet? Open ${SITE}#join=${code}${extra} and follow the steps.`
   );
 }
+
+// Names that came with an invite link: who invited you and the nest's name.
+function inviteInfo() {
+  const h = location.hash;
+  const get = (k) => {
+    const m = h.match(new RegExp(`[&?]${k}=([^&]*)`));
+    try { return m ? decodeURIComponent(m[1]).slice(0, 40) : ''; } catch { return ''; }
+  };
+  return { from: get('from'), nest: get('nest') };
+}
+
+const ROLE_LABEL = { a: 'I started the nest', b: 'I joined with a code' };
 
 async function shareInvite(code) {
   const text = inviteText(code);
@@ -121,7 +136,7 @@ function codeToCarry(code, roleLabel) {
 }
 
 function browserWarning(code, role) {
-  const label = role === 'a' ? '🍯 Honey' : '🍬 Sugar';
+  const label = ROLE_LABEL[role];
   return `
     <section class="card card--alert">
       <h2>⚠️ You’re in the browser, not the app</h2>
@@ -150,13 +165,24 @@ function bindCopyCode(root) {
 function renderWelcome({ adding = false } = {}) {
   const hashCode = cleanCode((location.hash.match(/join=([A-Za-z0-9-]+)/) || [])[1]);
   const gate = inPhoneBrowser() && !adding;
+  const invited = inviteInfo();
   const standalone = isStandalone();
   const createCard = `
       <section class="card" ${hashCode ? 'hidden' : ''} id="create-card">
         <h2>Start our nest</h2>
         <p class="card__hint">Only <strong>one</strong> of you creates the nest. If your love already sent you a code, join with it instead.</p>
-        <p class="card__hint">You’ll be 🍯 Honey and get a secret code to send to your love. You can change names later.</p>
-        <button class="btn btn--primary btn--block" type="button" id="create">Create our nest</button>
+        <form id="create-form" class="stack">
+          <label class="field">
+            <span class="field__label">Your name</span>
+            <input class="input" name="me" required maxlength="24" autocomplete="nickname" placeholder="What should your love call you?">
+          </label>
+          <label class="field">
+            <span class="field__label">Name your nest <small>(optional)</small></span>
+            <input class="input" name="nest" maxlength="40" placeholder="Like “Seth &amp; Dorcy” or “Our little world”">
+          </label>
+          <p class="card__hint">You’ll get a secret code to send to your love. You can change names any time.</p>
+          <button class="btn btn--primary btn--block" type="submit" id="create">Create our nest</button>
+        </form>
       </section>`;
   const joinCard = `
       <section class="card">
@@ -168,13 +194,18 @@ function renderWelcome({ adding = false } = {}) {
               placeholder="XXXX-XXXX" maxlength="9" value="${hashCode ? prettyCode(hashCode) : ''}">
           </label>
           ${navigator.clipboard?.readText ? '<button class="btn btn--block" type="button" id="paste-code">📋 Paste code</button>' : ''}
+          ${invited.from || invited.nest ? `<p class="card__hint center">💌 ${invited.from ? `<strong>${esc(invited.from)}</strong> invited you` : 'You’re invited'}${invited.nest ? ` to “${esc(invited.nest)}”` : ''}</p>` : ''}
+          <label class="field">
+            <span class="field__label">Your name</span>
+            <input class="input" name="me" required maxlength="24" autocomplete="nickname" placeholder="What should your love call you?">
+          </label>
           <details class="more">
             <summary>Joining again on a new phone?</summary>
             <fieldset class="field fieldset">
               <legend class="field__label">Who were you?</legend>
               <div class="segmented">
-                <label><input type="radio" name="role" value="a"><span>🍯 Honey</span></label>
-                <label><input type="radio" name="role" value="b" checked><span>🍬 Sugar</span></label>
+                <label><input type="radio" name="role" value="a"><span>${ROLE_LABEL.a}</span></label>
+                <label><input type="radio" name="role" value="b" checked><span>${ROLE_LABEL.b}</span></label>
               </div>
               <p class="card__hint">If you pick the wrong one, Sweet Nest fixes it as soon as you’re both in the app.</p>
             </fieldset>
@@ -228,13 +259,17 @@ function renderWelcome({ adding = false } = {}) {
     location.reload();
   });
 
-  app.querySelector('#create')?.addEventListener('click', () => {
+  app.querySelector('#create-form')?.addEventListener('submit', (e) => {
+    e.preventDefault();
+    const fd = new FormData(e.target);
     const code = newCode();
     store.update((s) => { s.pair = { code, role: 'a', made: true }; s.createdAt = Date.now(); });
+    store.setPeople({ a: { name: fd.get('me') }, nest: fd.get('nest') });
     renderCreated(code);
   });
 
-  // Reads a code (or a whole invite message) from the clipboard. An invite always comes from Honey, so you're Sugar.
+  // Reads a code (or a whole invite message) from the clipboard. An invite always comes from whoever started
+  // the nest, so you're the one who joined. A pasted invite also brings their name and the nest's name.
   app.querySelector('#paste-code')?.addEventListener('click', async () => {
     const form = app.querySelector('#join-form');
     try {
@@ -249,6 +284,9 @@ function renderWelcome({ adding = false } = {}) {
       }
       form.code.value = prettyCode(code);
       if (/join=|Our code:/i.test(text)) form.role.value = 'b';
+      const pick = (k) => { try { return decodeURIComponent((text.match(new RegExp(`[&?]${k}=([^&\\s]*)`)) || [])[1] || '').slice(0, 40); } catch { return ''; } };
+      invited.from = pick('from') || invited.from;
+      invited.nest = pick('nest') || invited.nest;
       toast('Code pasted 💕 Now tap “Join our nest”');
     } catch {
       toast('Couldn’t read the clipboard — type the code instead');
@@ -272,6 +310,15 @@ function renderWelcome({ adding = false } = {}) {
       return;
     }
     store.update((s) => { s.pair = pair; s.createdAt = Date.now(); });
+    // My own name now; their name and the nest name from the invite until their phone sends the real ones.
+    store.setPeople({ [pair.role]: { name: fd.get('me') } });
+    const other = pair.role === 'a' ? 'b' : 'a';
+    if (invited.from || invited.nest) {
+      store.mergePeople({
+        ...(invited.from && other === 'a' ? { a: { name: invited.from, emoji: '🍯', ts: 1 } } : {}),
+        ...(invited.nest ? { nest: { name: invited.nest, ts: 1 } } : {}),
+      });
+    }
     enterNest();
   });
 }
@@ -420,8 +467,7 @@ function startApp() {
       location.reload();
     });
     link.on('people', (d) => {
-      if (d.people && (d.people.ts || 0) > (store.get().people.ts || 0)) {
-        store.update((s) => { s.people = d.people; });
+      if (store.mergePeople(d.people)) {
         refreshTitle();
         if (current.route === 'home' || current.route === 'settings') render();
       }
@@ -435,9 +481,7 @@ function startApp() {
   voice.paint();
   if (sessionStorage.getItem('sweetnest.seatMoved')) {
     sessionStorage.removeItem('sweetnest.seatMoved');
-    const mine = store.me() === 'a' ? '🍯 Honey' : '🍬 Sugar';
-    const theirs = store.me() === 'a' ? '🍬 Sugar' : '🍯 Honey';
-    toast(`Your love was already ${theirs}, so you’re ${mine} in this nest 💕`, { ms: 6000 });
+    toast('Your love was already in that seat, so Sweet Nest switched you to the other one 💕', { ms: 6000 });
   }
   renderUnread();
   render();
@@ -577,6 +621,7 @@ function renderHome(view) {
   const extra = love.homeCards();
   view.innerHTML = `
     ${inPhoneBrowser() ? browserWarning(store.get().pair.code, me) : ''}
+    ${store.nestName() ? `<h2 class="nest-title">🪺 ${esc(store.nestName())}</h2>` : ''}
     <section class="card couple" aria-label="Us">
       ${personButton(me, 'You')}
       <span class="couple__heart ${link.isTogether() ? '' : 'couple__heart--away'}" aria-hidden="true">💞</span>
@@ -675,7 +720,7 @@ function nestsCard() {
             <li class="nest-item">
               <span class="avatar avatar--small avatar--${n.role === 'a' ? 'b' : 'a'}" aria-hidden="true">${esc(partner.emoji)}</span>
               <span class="nest-item__text">
-                <strong>${esc(partner.name)}</strong>
+                <strong>${n.nest ? `${esc(n.nest)} <small>· with ${esc(partner.name)}</small>` : esc(partner.name)}</strong>
                 <small>${prettyCode(n.code)} · you’re ${esc(meP.name)}${n.lastSeen ? ` · last together ${ago(n.lastSeen)}` : ''}</small>
               </span>
               ${isActive ? '<span class="pill pill--online">Open</span>' : `<button class="btn" type="button" data-switch="${esc(n.id)}">Open</button>`}
@@ -697,8 +742,12 @@ function renderSettings(view) {
     ${nestsCard()}
 
     <form class="card" id="names">
-      <h2>Our sweet names</h2>
-      <p class="card__hint">Either of you can change both names. It updates on both phones.</p>
+      <h2>Our names</h2>
+      <p class="card__hint">Call yourselves whatever you like. Either of you can change any name, and it updates on both phones.</p>
+      <label class="field">
+        <span class="field__label">🪺 Our nest’s name</span>
+        <input class="input" name="nest" maxlength="40" placeholder="Like “Seth &amp; Dorcy” or “Our little world”" value="${esc(store.nestName())}">
+      </label>
       ${nameEditor(me, 'You')}
       ${nameEditor(them, 'Your love')}
       <button class="btn btn--primary btn--block" type="submit">Save names</button>
@@ -802,12 +851,11 @@ function renderSettings(view) {
   form.addEventListener('submit', (e) => {
     e.preventDefault();
     const fd = new FormData(form);
-    const people = {
-      a: { name: String(fd.get('name-a')).trim() || 'Honey', emoji: picked.a },
-      b: { name: String(fd.get('name-b')).trim() || 'Sugar', emoji: picked.b },
-      ts: Date.now(),
-    };
-    store.update((st) => { st.people = people; });
+    const people = store.setPeople({
+      a: { name: fd.get('name-a'), emoji: picked.a },
+      b: { name: fd.get('name-b'), emoji: picked.b },
+      nest: fd.get('nest'),
+    });
     link.send({ t: 'people', people });
     toast('Names saved 💕');
     refreshTitle();

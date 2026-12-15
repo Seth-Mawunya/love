@@ -13,9 +13,12 @@ const DEFAULTS = {
   met: false, // true once the two phones have connected at least once
   movedSeat: false,
   boxSince: '', // the last mailbox message picked up // true once this phone has switched from Honey to Sugar (or back) to fix a mix-up
+  // Your names, picked by each of you (Honey and Sugar until then), and the nest's own name.
+  // Each part has its own time, so a change to one name never undoes a change to the other.
   people: {
-    a: { name: 'Honey', emoji: '🍯' },
-    b: { name: 'Sugar', emoji: '🍬' },
+    a: { name: 'Honey', emoji: '🍯', ts: 0 },
+    b: { name: 'Sugar', emoji: '🍬', ts: 0 },
+    nest: { name: '', ts: 0 },
     ts: 0,
   },
   messages: [], // { id, from, text, kind, ts, st }
@@ -85,7 +88,7 @@ function loadNest(id) {
       return {
         ...clone(DEFAULTS),
         ...saved,
-        people: { ...clone(DEFAULTS.people), ...saved.people },
+        people: { ...clone(DEFAULTS.people), ...saved.people, nest: { ...DEFAULTS.people.nest, ...saved.people?.nest } },
         push: { ...DEFAULTS.push, ...saved.push },
       };
     }
@@ -112,6 +115,7 @@ export function save() {
     role: state.pair.role,
     me: state.people[state.pair.role],
     partner: state.people[other],
+    nest: state.people.nest?.name || '',
     lastSeen: state.lastSeen,
     createdAt: state.createdAt,
   };
@@ -182,6 +186,8 @@ export function takeOtherSeat() {
     autoShare: state.autoShare,
     sound: state.sound,
     special: state.special,
+    // Keep the name I picked: it moves with me to the other seat.
+    people: { ...fresh.people, [role]: { ...state.people[old.role], ts: Date.now() }, nest: state.people.nest || fresh.people.nest, ts: Date.now() },
     movedSeat: true,
     messages: state.messages.map((m) => ({ ...m, from: role, react: undefined })),
   };
@@ -205,6 +211,52 @@ export function deviceId() {
 export const me = () => state.pair?.role;
 export const them = () => (state.pair?.role === 'a' ? 'b' : 'a');
 export const person = (role) => state.people[role];
+export const nestName = () => state.people.nest?.name || '';
+const PEOPLE_KEYS = ['a', 'b', 'nest'];
+const partTs = (p, k) => p?.[k]?.ts ?? p?.ts ?? 0;
+
+// Names (and the nest name) from the other phone: keep whichever version of each part is newer.
+// Returns true if anything changed.
+export function mergePeople(incoming) {
+  if (!incoming || typeof incoming !== 'object') return false;
+  const cur = state.people;
+  const next = { ...cur };
+  let changed = false;
+  for (const k of PEOPLE_KEYS) {
+    const inc = incoming[k];
+    if (!inc || typeof inc.name !== 'string') continue;
+    if (partTs(incoming, k) > partTs(cur, k)) {
+      next[k] = k === 'nest'
+        ? { name: inc.name.slice(0, 40), ts: partTs(incoming, k) }
+        : { name: inc.name.slice(0, 24) || cur[k].name, emoji: String(inc.emoji || cur[k].emoji).slice(0, 8), ts: partTs(incoming, k) };
+      changed = true;
+    }
+  }
+  if (!changed) return false;
+  next.ts = Math.max(...PEOPLE_KEYS.map((k) => partTs(next, k)));
+  update((s) => { s.people = next; });
+  return true;
+}
+
+// Change names here: { a: {name, emoji}, b: {...}, nest: 'Our nest' }. Only parts that really changed get a new time.
+export function setPeople(changes) {
+  const now = Date.now();
+  const next = { ...state.people };
+  for (const k of PEOPLE_KEYS) {
+    if (!(k in changes)) continue;
+    if (k === 'nest') {
+      const name = String(changes.nest || '').trim().slice(0, 40);
+      if (name !== (next.nest?.name || '')) next.nest = { name, ts: now };
+    } else {
+      const p = { name: String(changes[k].name || '').trim().slice(0, 24) || next[k].name, emoji: changes[k].emoji || next[k].emoji };
+      if (p.name !== next[k].name || p.emoji !== next[k].emoji) next[k] = { ...p, ts: now };
+    }
+  }
+  next.ts = Math.max(...PEOPLE_KEYS.map((k) => partTs(next, k)));
+  update((s) => { s.people = next; });
+  return next;
+}
+
 export const nameOf = (role) => state.people[role]?.name || (role === 'a' ? 'Honey' : 'Sugar');
 export const emojiOf = (role) => state.people[role]?.emoji || '💗';
 

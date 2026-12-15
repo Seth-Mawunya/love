@@ -8,9 +8,9 @@ A tiny web app just for two: live chat, love buzzes, "Where are you?" location o
 
 ## How to start
 
-1. One of you opens the site and taps **Create our nest**. You get a secret code like `ABCD-2345`.
+1. One of you opens the site, types your name (and, if you like, a name for your nest) and taps **Create our nest**. You get a secret code like `ABCD-2345`.
 2. Tap **Send the invite** and send it to your love.
-3. They open the link, add Sweet Nest to their Home Screen, open it, and **join with the code**.
+3. They open the link, add Sweet Nest to their Home Screen, open it, type their own name and **join with the code**. The invite already says who it's from and the nest's name.
 4. When both apps are open, the pill at the top says **Together now**.
 
 ## What's inside
@@ -25,7 +25,7 @@ A tiny web app just for two: live chat, love buzzes, "Where are you?" location o
 | 🎨 Colours | Pink, Lavender, Ocean, Sunset or Mint, each with a dark mode. |
 | 🔔 Notifications | Built in: tap **Turn on notifications** (on the **Us** tab or in **Settings**) to get notified of messages, buzzes, game moves and location requests while Sweet Nest is closed. On iPhone it works from the Home Screen app (iOS 16.4+). Phones that can't do it can use the free [ntfy](https://ntfy.sh) app instead. |
 | 🪺 My nests | One phone can hold several nests, each with its own code, partner, chat and games. Add, open or leave them in **Settings**. Only the open nest is connected. |
-| ⚙️ Us | Either of you can edit both names and emojis. Location, notification and sound settings. |
+| ⚙️ Us | Pick your own names and emojis, and name your nest (shown on the Us page and in My nests). Either of you can change any of them; each change syncs on its own, so renaming at the same time never undoes the other. Location, notification and sound settings. |
 
 ## Good to know
 

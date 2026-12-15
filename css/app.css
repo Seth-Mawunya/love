@@ -1192,3 +1192,7 @@ dialog.guide { max-height: 92dvh; overflow-y: auto; }
 @media (prefers-reduced-motion: reduce) {
   .share-hint__arrow { animation: none; }
 }
+
+/* the nest's own name, on the Us page */
+.nest-title { margin: var(--space-2) 0 0; text-align: center; font-size: 1.35rem; font-weight: 800; letter-spacing: -0.01em; }
+.field__label small { font-weight: 400; color: var(--c-muted); }

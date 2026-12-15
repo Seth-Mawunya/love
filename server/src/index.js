@@ -1,0 +1,215 @@
+// Sweet Nest's mailbox server. One Durable Object per nest keeps, for up to 30 days:
+//   - mail: small messages (texts, buzzes, game moves…) waiting for the other phone
+//   - blob: photos and voice notes, in pieces
+//   - sub:  each phone's notification address
+// Everything in mail and blob is locked on the phone with the nest code before it gets here,
+// so this server only ever stores scrambled text it can't read.
+import { DurableObject } from 'cloudflare:workers';
+import { sendPush } from './webpush.js';
+
+const CORS = {
+  'Access-Control-Allow-Origin': '*',
+  'Access-Control-Allow-Methods': 'GET, POST, PUT, DELETE, OPTIONS',
+  'Access-Control-Allow-Headers': 'Content-Type',
+  'Access-Control-Max-Age': '86400',
+};
+const NEST_RE = /^[a-f0-9]{32}$/;
+const ROLE_RE = /^[ab]$/;
+const ID_RE = /^[A-Za-z0-9_-]{4,40}$/;
+const MAX_MAIL = 1_000_000; // characters in one delivery
+const MAX_PART = 1_000_000; // characters in one piece of a photo or voice note (rows hold up to 2 MB)
+const MAX_PARTS = 12;
+const MAX_WAITING = 3000; // waiting deliveries kept per person
+const KEEP_MS = 30 * 86400000;
+const DAY_MS = 86400000;
+
+const json = (data, status = 200) =>
+  new Response(JSON.stringify(data), { status, headers: { ...CORS, 'Content-Type': 'application/json' } });
+const fail = (error, status = 400) => json({ error }, status);
+const text = (body) => new Response(body, { headers: { ...CORS, 'Content-Type': 'text/plain; charset=utf-8' } });
+
+export default {
+  async fetch(req, env) {
+    if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: CORS });
+    const parts = new URL(req.url).pathname.split('/').filter(Boolean);
+    if (!parts.length) return json({ ok: true, app: 'sweetnest-box' });
+    if (parts[0] !== 'n' || !NEST_RE.test(parts[1] || '')) return fail('not found', 404);
+    try {
+      return await env.NEST.get(env.NEST.idFromName(parts[1])).fetch(req);
+    } catch (e) {
+      return fail('server busy, try again', 503);
+    }
+  },
+};
+
+export class Nest extends DurableObject {
+  constructor(ctx, env) {
+    super(ctx, env);
+    this.sql = ctx.storage.sql;
+    this.sql.exec(
+      'CREATE TABLE IF NOT EXISTS mail (id INTEGER PRIMARY KEY AUTOINCREMENT, role TEXT NOT NULL, body TEXT NOT NULL, ts INTEGER NOT NULL)'
+    );
+    this.sql.exec('CREATE INDEX IF NOT EXISTS mail_role ON mail (role, id)');
+    this.sql.exec(
+      'CREATE TABLE IF NOT EXISTS blob (id TEXT NOT NULL, part INTEGER NOT NULL, n INTEGER NOT NULL, data TEXT NOT NULL, ts INTEGER NOT NULL, PRIMARY KEY (id, part))'
+    );
+    this.sql.exec(
+      'CREATE TABLE IF NOT EXISTS sub (endpoint TEXT PRIMARY KEY, role TEXT NOT NULL, p256dh TEXT NOT NULL, auth TEXT NOT NULL, ts INTEGER NOT NULL)'
+    );
+    // Keep-alive pings are answered without waking the object up.
+    ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair('ping', 'pong'));
+  }
+
+  async fetch(req) {
+    const url = new URL(req.url);
+    const [, , , kind, a = '', b = ''] = url.pathname.split('/'); // /n/<nest>/<kind>/<a>/<b>
+    const m = req.method;
+    try {
+      if (kind === 'live' && ROLE_RE.test(a)) return this.live(req, a, +url.searchParams.get('after') || 0);
+      if (kind === 'mail' && ROLE_RE.test(a)) {
+        if (m === 'POST') return this.postMail(a, await req.text());
+        if (m === 'GET') return json({ mail: this.waiting(a, +url.searchParams.get('after') || 0) });
+      }
+      if (kind === 'done' && ROLE_RE.test(a) && m === 'POST') {
+        this.sql.exec('DELETE FROM mail WHERE role = ? AND id <= ?', a, +url.searchParams.get('upto') || 0);
+        return json({ ok: true });
+      }
+      if (kind === 'blob' && ID_RE.test(a)) {
+        if (m === 'PUT') return this.putBlob(a, +b, +url.searchParams.get('n'), await req.text());
+        if (m === 'GET') return this.getBlob(a);
+      }
+      if (kind === 'sub' && ROLE_RE.test(a)) {
+        const s = await req.json().catch(() => null);
+        if (m === 'POST') return this.saveSub(a, s);
+        if (m === 'DELETE') {
+          if (s?.endpoint) this.sql.exec('DELETE FROM sub WHERE endpoint = ?', String(s.endpoint));
+          return json({ ok: true });
+        }
+      }
+      if (kind === 'notify' && ROLE_RE.test(a) && m === 'POST') return this.notify(a, await req.json().catch(() => null));
+      return fail('not found', 404);
+    } catch (e) {
+      return fail(String(e?.message || e), 500);
+    }
+  }
+
+  /* ---------- mail ---------- */
+
+  waiting(role, after, limit = 200) {
+    return this.sql
+      .exec('SELECT id, body FROM mail WHERE role = ? AND id > ? ORDER BY id LIMIT ?', role, after, limit)
+      .toArray();
+  }
+
+  postMail(to, body) {
+    if (!body || body.length > MAX_MAIL) return fail('too big', 413);
+    const now = Date.now();
+    this.sql.exec('INSERT INTO mail (role, body, ts) VALUES (?, ?, ?)', to, body, now);
+    const id = this.sql.exec('SELECT last_insert_rowid() AS id').one().id;
+    // Don't let a forgotten phone pile up mail forever.
+    this.sql.exec(
+      'DELETE FROM mail WHERE role = ? AND id <= (SELECT id FROM mail WHERE role = ? ORDER BY id DESC LIMIT 1 OFFSET ?)',
+      to, to, MAX_WAITING
+    );
+    const out = JSON.stringify({ mail: [{ id, body }] });
+    for (const ws of this.ctx.getWebSockets(to)) {
+      try { ws.send(out); } catch { /* it reconnects and picks it up */ }
+    }
+    this.tidyLater();
+    return json({ id });
+  }
+
+  // While the app is open it listens here: first everything waiting, then new mail the moment it lands.
+  live(req, role, after) {
+    if (req.headers.get('Upgrade') !== 'websocket') return fail('websocket expected', 426);
+    const [client, server] = Object.values(new WebSocketPair());
+    this.ctx.acceptWebSocket(server, [role]);
+    let rows = this.waiting(role, after);
+    while (rows.length) {
+      server.send(JSON.stringify({ mail: rows }));
+      rows = rows.length === 200 ? this.waiting(role, rows[rows.length - 1].id) : [];
+    }
+    return new Response(null, { status: 101, webSocket: client });
+  }
+
+  webSocketMessage() { /* phones only listen */ }
+
+  webSocketClose(ws, code) {
+    try { ws.close(code === 1005 ? 1000 : code, 'bye'); } catch { /* already closed */ }
+  }
+
+  /* ---------- photos and voice notes ---------- */
+
+  putBlob(id, part, n, data) {
+    if (!(n >= 1 && n <= MAX_PARTS && part >= 0 && part < n)) return fail('bad piece');
+    if (!data || data.length > MAX_PART) return fail('too big', 413);
+    this.sql.exec('INSERT OR REPLACE INTO blob (id, part, n, data, ts) VALUES (?, ?, ?, ?, ?)', id, part, n, data, Date.now());
+    this.tidyLater();
+    return json({ ok: true });
+  }
+
+  getBlob(id) {
+    const rows = this.sql.exec('SELECT part, n, data FROM blob WHERE id = ? ORDER BY part', id).toArray();
+    if (!rows.length || rows.length !== rows[0].n) return fail('not here (yet)', 404);
+    return text(rows.map((r) => r.data).join(''));
+  }
+
+  /* ---------- notifications ---------- */
+
+  saveSub(role, s) {
+    const endpoint = String(s?.endpoint || '');
+    const p256dh = String(s?.keys?.p256dh || '');
+    const auth = String(s?.keys?.auth || '');
+    if (!/^https:\/\//.test(endpoint) || endpoint.length > 1000 || !p256dh || !auth) return fail('bad subscription');
+    this.sql.exec(
+      'INSERT OR REPLACE INTO sub (endpoint, role, p256dh, auth, ts) VALUES (?, ?, ?, ?, ?)',
+      endpoint, role, p256dh, auth, Date.now()
+    );
+    // A phone keeps at most 5 addresses per person (old ones expire).
+    this.sql.exec(
+      'DELETE FROM sub WHERE role = ? AND endpoint NOT IN (SELECT endpoint FROM sub WHERE role = ? ORDER BY ts DESC LIMIT 5)',
+      role, role
+    );
+    return json({ ok: true });
+  }
+
+  async notify(to, d) {
+    if (!d || typeof d.title !== 'string') return fail('bad notification');
+    const note = {
+      title: d.title.slice(0, 120),
+      body: String(d.body || '').slice(0, 400),
+      path: /^#\/[\w/-]*$/.test(d.path || '') ? d.path : '#/home',
+      tag: String(d.tag || 'sweetnest').slice(0, 40),
+    };
+    const subs = this.sql.exec('SELECT endpoint, p256dh, auth FROM sub WHERE role = ?', to).toArray();
+    let sent = 0;
+    const errors = [];
+    await Promise.all(
+      subs.map(async (s) => {
+        try {
+          const status = await sendPush(s, note, this.env);
+          if (status === 404 || status === 410) this.sql.exec('DELETE FROM sub WHERE endpoint = ?', s.endpoint);
+          else if (status >= 200 && status < 300) sent++;
+          else errors.push(status);
+        } catch (e) {
+          errors.push(String(e?.message || e));
+        }
+      })
+    );
+    return json({ sent, phones: subs.length, errors });
+  }
+
+  /* ---------- tidying ---------- */
+
+  async tidyLater() {
+    if ((await this.ctx.storage.getAlarm()) == null) await this.ctx.storage.setAlarm(Date.now() + DAY_MS);
+  }
+
+  async alarm() {
+    const old = Date.now() - KEEP_MS;
+    this.sql.exec('DELETE FROM mail WHERE ts < ?', old);
+    this.sql.exec('DELETE FROM blob WHERE ts < ?', old);
+    const left = this.sql.exec('SELECT (SELECT COUNT(*) FROM mail) + (SELECT COUNT(*) FROM blob) AS n').one().n;
+    if (left) await this.ctx.storage.setAlarm(Date.now() + DAY_MS);
+  }
+}

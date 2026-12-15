@@ -25,7 +25,7 @@ const DEFAULTS = {
   locs: { a: null, b: null }, // { lat, lng, acc, ts }
   games: {},
   lastSeen: 0,
-  push: { send: true, preview: true, setupDone: false },
+  push: { send: true, preview: true, setupDone: false, on: false }, // on = built-in notifications set up on this phone
   partnerIOS: null,
   pendingAsk: 0,
   createdAt: 0,

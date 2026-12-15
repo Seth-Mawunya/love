@@ -1,19 +1,21 @@
-// The mailbox: so things still arrive when you're not both in the app at the same time.
-// When the direct phone-to-phone link is down, small messages (texts, buzzes, game moves, moods…) are
-// locked with your nest code and left on the free ntfy.sh service, which keeps them for about 12 hours.
-// The other phone picks them up as soon as Sweet Nest is open. Only your two phones know the code,
-// so nobody else can read them. Nothing here is a database: ntfy forgets everything after 12 hours.
+// The mailbox: so things arrive even when you're not both in the app at the same time.
+// When the direct phone-to-phone link is down, messages (texts, buzzes, game moves, moods…) are locked
+// with your nest code and left on Sweet Nest's own little server (server/), which keeps them for 30 days
+// until the other phone picks them up. Photos and voice notes go there too, locked the same way.
+// Only your two phones know the code, so the server only ever sees scrambled text.
 import * as store from './store.js';
+import { nestPath } from './server.js';
 
-const SERVER = 'https://ntfy.sh';
-const MAX_BODY = 3800; // ntfy turns bigger messages into attachments; we stay below that
-const BATCH_MS = 700; // gather what's sent in quick succession into one delivery
-const RETRY_MS = 10000;
+const MAX_BODY = 900000; // characters in one delivery
+const PART = 900000; // characters in one piece of a photo or voice note
+const BATCH_MS = 500; // gather what's sent in quick succession into one delivery
+const RETRY_MS = 8000;
+const DONE_MS = 3000;
+const PING_MS = 25000;
 const SALT = 'sweetnest-mailbox-v1';
 
 const enc = new TextEncoder();
 const dec = new TextDecoder();
-const topics = {};
 let keyFor = { code: null, key: null };
 let outbox = [];
 let timer = null;
@@ -21,9 +23,16 @@ let sending = false;
 let onMail = null;
 let live = null;
 let liveRetry = null;
+let pinger = null;
+let doneTimer = null;
+let chain = Promise.resolve();
 const seen = new Set();
 
-const toB64 = (bytes) => btoa(String.fromCharCode(...bytes));
+const toB64 = (bytes) => {
+  let s = '';
+  for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  return btoa(s);
+};
 const fromB64 = (s) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
 
 function key() {
@@ -47,14 +56,7 @@ function key() {
   return keyFor.key;
 }
 
-async function topic(role) {
-  const id = `${store.get().pair.code}:${role}`;
-  if (!topics[id]) {
-    const hash = new Uint8Array(await crypto.subtle.digest('SHA-256', enc.encode('sweetnest-box:' + id)));
-    topics[id] = 'snbox-' + Array.from(hash.slice(0, 12), (b) => b.toString(16).padStart(2, '0')).join('');
-  }
-  return topics[id];
-}
+const base = () => nestPath(store.get().pair.code);
 
 async function lock(obj) {
   const iv = crypto.getRandomValues(new Uint8Array(12));
@@ -78,7 +80,7 @@ const lockedSize = (list) => Math.ceil((JSON.stringify({ from: 'a', list }).leng
 
 export function post(msg) {
   if (!store.get().pair) return;
-  if (lockedSize([msg]) > MAX_BODY) return; // too big for the mailbox; it goes when you're both in the app
+  if (lockedSize([msg]) > MAX_BODY) return; // far too big; it goes when you're both in the app
   outbox.push(msg);
   clearTimeout(timer);
   timer = setTimeout(flush, BATCH_MS);
@@ -90,7 +92,7 @@ async function flush() {
     timer = setTimeout(flush, BATCH_MS);
     return;
   }
-  if (!outbox.length) return;
+  if (!outbox.length || !store.get().pair) return;
   sending = true;
   const list = outbox;
   outbox = [];
@@ -105,14 +107,14 @@ async function flush() {
   }
   if (batch.length) batches.push(batch);
 
-  const to = await topic(store.them());
+  const url = `${await base()}/mail/${store.them()}`;
   for (let i = 0; i < batches.length; i++) {
     try {
       const body = await lock({ from: store.me(), list: batches[i] });
-      const res = await fetch(`${SERVER}/${to}`, { method: 'POST', body });
-      if (!res.ok) throw new Error('ntfy ' + res.status);
+      const res = await fetch(url, { method: 'POST', body });
+      if (!res.ok) throw new Error('mailbox ' + res.status);
     } catch {
-      // No internet or ntfy is busy: keep what's left and try again shortly.
+      // No internet or the server is busy: keep what's left and try again shortly.
       outbox = batches.slice(i).flat().concat(outbox);
       clearTimeout(timer);
       timer = setTimeout(flush, RETRY_MS);
@@ -123,46 +125,107 @@ async function flush() {
   if (outbox.length && !timer) timer = setTimeout(flush, BATCH_MS);
 }
 
-/* ---------- receiving ---------- */
+/* ---------- photos and voice notes ---------- */
 
-async function handle(m) {
-  if (!m || m.event !== 'message' || typeof m.message !== 'string' || seen.has(m.id)) return;
-  seen.add(m.id);
-  if (seen.size > 500) seen.delete(seen.values().next().value);
-  const s = store.get();
-  s.boxSince = m.id; // remember where we got to, so the next pick-up starts after it
-  store.save();
-  let mail;
-  try {
-    mail = await unlock(m.message);
-  } catch {
-    return; // not locked with our code: ignore
+// Leaves a locked copy of a photo or voice note on the server. Throws if it couldn't (try again later).
+export async function putBlob(id, data) {
+  const locked = await lock(data);
+  const n = Math.ceil(locked.length / PART);
+  const url = `${await base()}/blob/${encodeURIComponent(id)}`;
+  for (let i = 0; i < n; i++) {
+    const res = await fetch(`${url}/${i}?n=${n}`, { method: 'PUT', body: locked.slice(i * PART, (i + 1) * PART) });
+    if (!res.ok) throw new Error('upload ' + res.status);
   }
-  if (mail.from !== store.them() || !Array.isArray(mail.list)) return;
-  mail.list.forEach((d) => onMail?.(d));
 }
 
-// Listen while the app is on screen. ntfy first hands over anything waiting, then new mail as it comes.
+// Picks up a photo or voice note left by the other phone. Null if it isn't there.
+export async function getBlob(id) {
+  const res = await fetch(`${await base()}/blob/${encodeURIComponent(id)}`);
+  if (!res.ok) return null;
+  const data = await unlock(await res.text());
+  return typeof data === 'string' && /^data:(image|audio)\//.test(data) ? data : null;
+}
+
+/* ---------- receiving ---------- */
+
+const lastId = () => +store.get().boxSince || 0;
+
+async function handle({ id, body }) {
+  id = +id;
+  if (!id || seen.has(id) || id <= lastId()) return;
+  seen.add(id);
+  if (seen.size > 500) seen.delete(seen.values().next().value);
+  let mail = null;
+  try {
+    mail = await unlock(body);
+  } catch { /* not locked with our code: skip it */ }
+  store.get().boxSince = String(id); // remember where we got to, so the next pick-up starts after it
+  store.save();
+  if (mail && mail.from === store.them() && Array.isArray(mail.list)) mail.list.forEach((d) => onMail?.(d));
+  clearTimeout(doneTimer);
+  doneTimer = setTimeout(tidy, DONE_MS);
+}
+
+// One at a time and in order, so nothing is handled twice or out of turn.
+const take = (rows) => {
+  (rows || []).forEach((r) => { chain = chain.then(() => handle(r)).catch(() => {}); });
+  return chain;
+};
+
+// Tell the server it can throw away what this phone has already picked up.
+async function tidy() {
+  const upto = lastId();
+  if (!upto || !store.get().pair) return;
+  try { await fetch(`${await base()}/done/${store.me()}?upto=${upto}`, { method: 'POST' }); } catch { /* next time */ }
+}
+
+// Pick up anything waiting (also works where live connections are blocked).
+export async function pull() {
+  if (!store.get().pair) return;
+  try {
+    const res = await fetch(`${await base()}/mail/${store.me()}?after=${lastId()}`);
+    if (res.ok) await take((await res.json()).mail);
+  } catch { /* offline */ }
+}
+
+// Listen while the app is on screen: the server hands over anything waiting, then new mail as it lands.
 async function openLive() {
   closeLive();
-  if (document.hidden || !store.get().pair || typeof EventSource === 'undefined') return;
-  const since = store.get().boxSince || '12h';
-  const es = new EventSource(`${SERVER}/${await topic(store.me())}/sse?since=${encodeURIComponent(since)}`);
-  live = es;
-  es.onmessage = (e) => {
-    try { handle(JSON.parse(e.data)); } catch { /* ignore */ }
+  if (document.hidden || !store.get().pair || typeof WebSocket === 'undefined') return;
+  await chain;
+  const url = `${(await base()).replace(/^http/, 'ws')}/live/${store.me()}?after=${lastId()}`;
+  if (document.hidden || live) return;
+  let ws;
+  try {
+    ws = new WebSocket(url);
+  } catch {
+    liveRetry = setTimeout(openLive, RETRY_MS);
+    return;
+  }
+  live = ws;
+  ws.onmessage = (e) => {
+    if (e.data === 'pong') return;
+    try { take(JSON.parse(e.data).mail); } catch { /* ignore */ }
   };
-  es.onerror = () => {
-    if (live !== es) return;
-    closeLive();
-    liveRetry = setTimeout(openLive, 5000);
+  ws.onopen = () => {
+    clearInterval(pinger);
+    pinger = setInterval(() => { try { ws.send('ping'); } catch { /* closing */ } }, PING_MS);
+  };
+  ws.onclose = () => {
+    if (live !== ws) return;
+    live = null;
+    clearInterval(pinger);
+    pull();
+    liveRetry = setTimeout(openLive, RETRY_MS);
   };
 }
 
 function closeLive() {
   clearTimeout(liveRetry);
-  live?.close();
+  clearInterval(pinger);
+  const ws = live;
   live = null;
+  try { ws?.close(); } catch { /* ignore */ }
 }
 
 export function start(deliver) {

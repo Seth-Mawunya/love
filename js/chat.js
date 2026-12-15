@@ -3,6 +3,7 @@ import * as link from './link.js';
 import * as media from './media.js';
 import { esc, toast, hearts, vibrate, chime, time } from './ui.js';
 import * as push from './push.js';
+import * as mailbox from './mailbox.js';
 
 const BUZZ_TEXT = {
   love: ['💗', 'is thinking of you', 'You sent “thinking of you”'],
@@ -118,18 +119,57 @@ async function sendMedia(kind, data, extra = {}) {
   push.notifyPartner({ title: `${kind === 'photo' ? '📷' : '🎤'} ${store.nameOf(store.me())}`, body: what.slice(3), path: '#/chat' });
 }
 
-// Send anything still waiting. Messages wait on this phone until both apps are open.
-const REBOX_MS = 11 * 3600000; // the mailbox keeps things ~12 hours; post again if still unconfirmed
+// Send anything still waiting.
+const REBOX_MS = 3 * 86400000; // the mailbox keeps things 30 days; post again if still unconfirmed after 3
+let boxing = false;
 
-// Apart: texts and buzzes go to the mailbox once (photos and voice notes wait until you're both in).
-function boxFlush() {
-  const me = store.me();
-  const now = Date.now();
-  const q = store.get().messages.filter((m) => m.from === me && m.st === 'queued' && !m.media && now - (m.boxed || 0) > REBOX_MS);
-  if (!q.length) return;
-  link.send({ t: 'chat', msgs: q.map(({ id, text, kind, ts }) => ({ id, text, kind, ts })) });
-  const ids = new Set(q.map((m) => m.id));
-  store.update((s) => s.messages.forEach((m) => { if (ids.has(m.id)) m.boxed = now; }));
+// Apart: everything goes to the mailbox. Photos and voice notes are uploaded first, then the message.
+async function boxFlush() {
+  if (boxing) return;
+  boxing = true;
+  try {
+    const me = store.me();
+    const now = Date.now();
+    const due = store.get().messages.filter((m) => m.from === me && m.st === 'queued' && now - (m.boxed || 0) > REBOX_MS);
+    const q = [];
+    for (const m of due) {
+      if (m.media && !m.up) {
+        const data = await media.get(m.media);
+        if (!data) continue;
+        try {
+          await mailbox.putBlob(m.media, data);
+        } catch {
+          continue; // no internet right now: try again on the next round
+        }
+        store.update((s) => { const x = s.messages.find((y) => y.id === m.id); if (x) x.up = true; });
+      }
+      q.push(m);
+    }
+    if (!q.length || link.isOnline()) return;
+    link.send({ t: 'chat', msgs: q.map(({ id, text, kind, ts, media: mid, dur }) => ({ id, text, kind, ts, media: mid, dur })) });
+    const ids = new Set(q.map((m) => m.id));
+    store.update((s) => s.messages.forEach((m) => { if (ids.has(m.id)) m.boxed = now; }));
+  } finally {
+    boxing = false;
+  }
+}
+
+// A photo or voice note that came through the mailbox: fetch it from the server, then take the message.
+const fetching = new Set();
+function fetchMedia(list) {
+  list.forEach((m) => {
+    if (fetching.has(m.media)) return;
+    fetching.add(m.media);
+    mailbox
+      .getBlob(m.media)
+      .then(async (data) => {
+        if (!data || media.has(m.media)) return;
+        await media.put(m.media, data);
+        receive({ msgs: [m] });
+      })
+      .catch(() => {})
+      .finally(() => fetching.delete(m.media));
+  });
 }
 
 async function flush() {
@@ -160,6 +200,8 @@ function receive(d) {
   const valid = (d.msgs || []).filter((m) => m && typeof m.id === 'string' && typeof m.text === 'string' && KINDS.includes(m.kind || 'text'));
   // Photos and voice notes only count once all their pieces are here; otherwise they get sent again.
   const ready = valid.filter((m) => !m.media || media.has(m.media));
+  const missing = valid.filter((m) => typeof m.media === 'string' && !media.has(m.media));
+  if (missing.length) fetchMedia(missing);
   link.send({ t: 'ack', ids: ready.map((m) => m.id) });
   const incoming = ready.filter((m) => !have.has(m.id));
   if (!incoming.length) return;
@@ -300,7 +342,7 @@ export function render(view) {
     if (sig === lastSig) return;
     lastSig = sig;
     if (!msgs.length) {
-      list.innerHTML = `<li class="chat__empty">No messages yet.<br>Send ${esc(store.nameOf(them))} something sweet 💌<br><br><small>Messages wait on your phone until you’re both in the app. Double-tap a message to ❤️ it.</small></li>`;
+      list.innerHTML = `<li class="chat__empty">No messages yet.<br>Send ${esc(store.nameOf(them))} something sweet 💌<br><br><small>Messages, photos and voice notes arrive even when ${esc(store.nameOf(them))}’s app is closed. Double-tap a message to ❤️ it.</small></li>`;
       return;
     }
     let lastDay = '';

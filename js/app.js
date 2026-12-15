@@ -32,7 +32,7 @@ window.addEventListener('beforeinstallprompt', (e) => {
   deferredInstall = e;
 });
 
-if ('serviceWorker' in navigator && location.protocol === 'https:') {
+if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
   navigator.serviceWorker.register('sw.js').catch(() => {});
 }
 
@@ -301,6 +301,24 @@ function renderCreated(code) {
   app.querySelector('#go').addEventListener('click', enterNest);
 }
 
+function notifyControls() {
+  const st = push.state();
+  const say = {
+    on: '✅ On for this phone.',
+    off: '',
+    blocked: 'Notifications are blocked for Sweet Nest. Allow them in your phone’s settings, then come back here.',
+    'install-first': 'On iPhone, notifications work from the Home Screen app. Add Sweet Nest to your Home Screen, open it from there, and turn them on.',
+    unsupported: 'This browser can’t show notifications. Use the ntfy app below instead.',
+  }[st];
+  return `
+      ${say ? `<p class="card__hint"><strong>${say}</strong></p>` : ''}
+      ${st === 'off' ? '<button class="btn btn--primary btn--block" type="button" id="notify-on">Turn on notifications</button>' : ''}
+      <div class="btn-row">
+        <button class="btn" type="button" id="test-push">Send me a test</button>
+        ${st === 'on' ? '<button class="btn btn--ghost" type="button" id="notify-off">Turn off</button>' : ''}
+      </div>`;
+}
+
 function installCard() {
   if (isStandalone()) return '';
   const ios = isIOS();
@@ -555,12 +573,12 @@ function renderHome(view) {
       </div>
     </section>
     ${extra.bottom}
-    ${store.get().push.setupDone ? '' : `
-    <section class="card">
+    ${push.state() === 'off' ? `
+    <section class="card" id="notify-card">
       <h2>🔔 Get notified when the app is closed</h2>
-      <p class="card__hint">Takes one minute with the free ntfy app.</p>
-      <a class="btn btn--primary btn--block" href="#/settings">Set up notifications</a>
-    </section>`}
+      <p class="card__hint">Know the moment ${esc(store.nameOf(them))} sends you something, even when Sweet Nest is closed.</p>
+      <button class="btn btn--primary btn--block" type="button" id="notify-on">Turn on notifications</button>
+    </section>` : ''}
     ${inPhoneBrowser() ? '' : installCard()}`;
 
   view.querySelectorAll('[data-edit]').forEach((b) => b.addEventListener('click', () => appApi.go('#/settings')));
@@ -569,6 +587,14 @@ function renderHome(view) {
   );
   bindInstall(view);
   bindCopyCode(view);
+  view.querySelector('#notify-on')?.addEventListener('click', async (e) => {
+    e.target.disabled = true;
+    const why = await push.enable();
+    e.target.disabled = false;
+    if (why) return toast(why, { ms: 6000 });
+    toast('🔔 Notifications are on');
+    view.querySelector('#notify-card')?.remove();
+  });
   return love.bindHome(view);
 }
 
@@ -671,18 +697,8 @@ function renderSettings(view) {
 
     <section class="card" id="notify">
       <h2>🔔 Notifications</h2>
-      <p class="card__hint">Get a notification when ${esc(store.nameOf(them))} sends you something and Sweet Nest is closed. This uses the free ntfy app. You don’t need an account.</p>
-      <ol class="steps">
-        <li>Install ntfy: <a href="https://apps.apple.com/app/ntfy/id1625396347" target="_blank" rel="noopener">App Store</a> · <a href="https://play.google.com/store/apps/details?id=io.heckel.ntfy" target="_blank" rel="noopener">Google Play</a></li>
-        <li>Open ntfy, tap <strong>+</strong> and subscribe to this name (keep the server as ntfy.sh):</li>
-      </ol>
-      <p class="code-display code-display--small" id="topic">…</p>
-      <div class="btn-row">
-        <button class="btn" type="button" id="copy-topic">Copy name</button>
-        ${isIOS() ? '' : '<a class="btn" id="open-ntfy" href="#">Open in ntfy</a>'}
-      </div>
-      <ol class="steps" start="3"><li>Check it works:</li></ol>
-      <button class="btn btn--primary btn--block" type="button" id="test-push">Send me a test notification</button>
+      <p class="card__hint">Get a notification when ${esc(store.nameOf(them))} sends you something and Sweet Nest is closed.</p>
+      ${notifyControls()}
       <label class="toggle">
         <span>Send ${esc(store.nameOf(them))} a notification when they’re not in the app</span>
         <input type="checkbox" id="push-send" ${s.push.send ? 'checked' : ''}>
@@ -691,7 +707,19 @@ function renderSettings(view) {
         <span>Show the message text in notifications</span>
         <input type="checkbox" id="push-preview" ${s.push.preview ? 'checked' : ''}>
       </label>
-      <p class="card__hint">Notifications go through ntfy.sh, which keeps them for up to 12 hours. Turn off message text to send “sent you something sweet 💌” instead.</p>
+      <p class="card__hint">Turn off message text to send “sent you something sweet 💌” instead.</p>
+      <details class="more">
+        <summary>Phone can’t do it? Use the ntfy app instead</summary>
+        <ol class="steps">
+          <li>Install ntfy: <a href="https://apps.apple.com/app/ntfy/id1625396347" target="_blank" rel="noopener">App Store</a> · <a href="https://play.google.com/store/apps/details?id=io.heckel.ntfy" target="_blank" rel="noopener">Google Play</a></li>
+          <li>Open ntfy, tap <strong>+</strong> and subscribe to this name (keep the server as ntfy.sh):</li>
+        </ol>
+        <p class="code-display code-display--small" id="topic">…</p>
+        <div class="btn-row">
+          <button class="btn" type="button" id="copy-topic">Copy name</button>
+          ${isIOS() ? '' : '<a class="btn" id="open-ntfy" href="#">Open in ntfy</a>'}
+        </div>
+      </details>
     </section>
 
     <section class="card">
@@ -769,14 +797,27 @@ function renderSettings(view) {
       }
     });
   });
+  view.querySelector('#notify-on')?.addEventListener('click', async (e) => {
+    e.target.disabled = true;
+    const why = await push.enable();
+    e.target.disabled = false;
+    if (why) return toast(why, { ms: 6000 });
+    toast('🔔 Notifications are on');
+    render();
+  });
+  view.querySelector('#notify-off')?.addEventListener('click', async () => {
+    await push.disable();
+    toast('Notifications are off on this phone');
+    render();
+  });
   view.querySelector('#test-push').addEventListener('click', async (e) => {
     e.target.disabled = true;
     const ok = await push.testMine();
     e.target.disabled = false;
     if (ok) {
       store.update((st) => { st.push.setupDone = true; });
-      toast('Sent! Check ntfy on this phone 🔔');
-    } else toast('Couldn’t reach ntfy. Check your internet and try again.');
+      toast('Sent! You should see it in a moment 🔔');
+    } else toast('Couldn’t send it. Turn notifications on first, and check your internet.');
   });
   view.querySelector('#push-send').addEventListener('change', (e) => store.update((st) => { st.push.send = e.target.checked; }));
   view.querySelector('#push-preview').addEventListener('change', (e) => store.update((st) => { st.push.preview = e.target.checked; }));

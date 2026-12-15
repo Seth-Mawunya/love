@@ -1,5 +1,5 @@
 // Keeps the app files on the phone so it opens fast. Bump VERSION when you change files.
-const VERSION = 'sweetnest-20261207-225234';
+const VERSION = 'sweetnest-20261215-012444';
 const SHELL = [
   './',
   'index.html',
@@ -13,6 +13,7 @@ const SHELL = [
   'js/chat.js',
   'js/where.js',
   'js/push.js',
+  'js/server.js',
   'js/version.js',
   'js/update.js', 'js/install-guide.js', 'js/mailbox.js', 'js/wipe.js', 'js/together.js',
   'js/games/index.js',
@@ -41,6 +42,42 @@ self.addEventListener('activate', (e) => {
     caches.keys()
       .then((keys) => Promise.all(keys.filter((k) => k !== VERSION).map((k) => caches.delete(k))))
       .then(() => self.clients.claim())
+  );
+});
+
+// A notification from your love (sent by Sweet Nest's server while the app is closed).
+self.addEventListener('push', (e) => {
+  let d = {};
+  try {
+    d = e.data ? e.data.json() : {};
+  } catch {
+    d = { body: e.data ? e.data.text() : '' };
+  }
+  e.waitUntil(
+    self.registration.showNotification(d.title || '💞 Sweet Nest', {
+      body: d.body || '',
+      icon: 'icons/icon-192.png',
+      badge: 'icons/icon-192.png',
+      tag: d.tag || 'sweetnest',
+      renotify: true,
+      data: { path: d.path || '#/home' },
+    })
+  );
+});
+
+// Tapping it opens Sweet Nest on the right screen (or brings the open app forward).
+self.addEventListener('notificationclick', (e) => {
+  e.notification.close();
+  const path = e.notification.data?.path || '#/home';
+  e.waitUntil(
+    self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((list) => {
+      const open = list.find((c) => c.url.startsWith(self.registration.scope));
+      if (open) {
+        open.postMessage({ t: 'go', path });
+        return open.focus();
+      }
+      return self.clients.openWindow(new URL('./' + path, self.registration.scope).href);
+    })
   );
 });
 

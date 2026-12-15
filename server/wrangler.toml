@@ -1,0 +1,18 @@
+# Sweet Nest's private mailbox: a tiny Cloudflare Worker (free plan).
+# Deploy:  cd server && npx wrangler deploy
+# The notification signing key is a secret:  npx wrangler secret put VAPID_PRIVATE_JWK
+name = "sweetnest-box"
+main = "src/index.js"
+compatibility_date = "2025-12-01"
+
+[vars]
+VAPID_PUBLIC = "BEIOFqZzI5TV-iQBKqbDmLZx6dKaMxcd1KBRpNiQRxTeb8t61NqrfcN_tqkK_yT_iXWUSUzsFxiGdTdGVsdUfQA"
+VAPID_SUBJECT = "https://seth-mawunya.github.io/love/"
+
+[[durable_objects.bindings]]
+name = "NEST"
+class_name = "Nest"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["Nest"]

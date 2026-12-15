@@ -420,8 +420,8 @@ function startApp() {
         </div>
         <span class="pill" id="status" role="status"></span>
       </header>
-      <main class="view" id="view"></main>
       <div class="tunebar" id="tunebar" hidden></div>
+      <main class="view" id="view"></main>
       <div class="callbar" id="callbar" hidden></div>
       <nav class="tabbar" aria-label="Main">
         ${TABS.map(

@@ -30,12 +30,19 @@ button, input, select, textarea { font: inherit; color: inherit; }
 /* ---------- shell ---------- */
 .shell {
   display: grid;
-  grid-template-rows: auto 1fr auto auto auto; /* top bar, screen, music, call bar (only during a call), tabs */
+  grid-template-rows: auto auto 1fr auto auto; /* top bar, music and video (under the header, like YouTube), screen, call bar (only during a call), tabs */
   grid-template-columns: minmax(0, 1fr); /* long song titles never widen the screen */
   height: 100dvh;
   max-width: var(--content-max);
   margin: 0 auto;
 }
+
+/* Each part has its own row, so a hidden player or call bar never moves the screen into the wrong row. */
+.shell > .topbar { grid-row: 1; }
+.shell > .tunebar { grid-row: 2; }
+.shell > .view { grid-row: 3; }
+.shell > .callbar { grid-row: 4; }
+.shell > .tabbar { grid-row: 5; }
 
 .topbar {
   display: flex;

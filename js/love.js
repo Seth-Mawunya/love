@@ -2,13 +2,16 @@
 import * as store from './store.js';
 import * as link from './link.js';
 import * as push from './push.js';
-import { esc, toast, vibrate } from './ui.js';
+import { esc, toast } from './ui.js';
+import * as sfx from './sound.js';
+import * as haptic from './haptic.js';
 import { DAILY_QUESTIONS } from './games/decks.js';
 import * as chat from './chat.js';
 
 export const MOODS = ['😊', '🥰', '😴', '🥳', '😢', '😤', '🤒', '🤔', '😋', '🙈'];
 const DAY_MS = 86400000;
-const HEARTBEAT = [90, 120, 90, 700];
+// A heartbeat you can hear and feel (see sound.js and haptic.js).
+const heartbeat = () => { sfx.play('heartbeat'); haptic.beat(); };
 
 let api;
 let partnerTouching = false;
@@ -178,7 +181,10 @@ export function init(appApi) {
   });
 
   link.on('touch', (d) => {
+    const was = partnerTouching;
     partnerTouching = !!d.on;
+    // They just started holding it: one soft heartbeat, so you notice.
+    if (partnerTouching && !was && !meTouching && api.route() === 'home') heartbeat();
     if (partnerTouching && api.route() !== 'home' && Date.now() - lastTouchToast > 60000) {
       lastTouchToast = Date.now();
       toast(`💓 ${store.nameOf(store.them())} is holding the heart — come touch it!`, { onClick: () => api.go('#/home') });
@@ -323,11 +329,16 @@ export function bindHome(view) {
 
     clearInterval(touchTimer);
     if (both) {
-      if (!touchStart) touchStart = Date.now();
-      vibrate(HEARTBEAT);
+      if (!touchStart) {
+        // Your hearts just met.
+        touchStart = Date.now();
+        sfx.play('hearts');
+        haptic.buzz();
+        setTimeout(() => { if (touchStart) heartbeat(); }, 450);
+      }
       touchTimer = setInterval(() => {
         if (!card.isConnected) return clearInterval(touchTimer);
-        vibrate(HEARTBEAT);
+        heartbeat();
         text.textContent = `💞 Hearts touching… ${Math.floor((Date.now() - touchStart) / 1000)}s`;
       }, 1000);
     } else touchStart = 0;
@@ -336,6 +347,7 @@ export function bindHome(view) {
   const press = (on) => {
     if (meTouching === on) return;
     meTouching = on;
+    if (on) haptic.tap(25); // feel the press, like a real button
     link.send({ t: 'touch', on });
     paintTouch();
   };

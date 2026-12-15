@@ -66,6 +66,18 @@ function noise({ at = 0, dur = 0.2, from = 800, to = 3000, vol = 0.25, q = 1.2 }
 }
 
 const SOUNDS = {
+  // a heartbeat, "lub-dub": a low thump you hear (and almost feel), then a softer one
+  heartbeat: () => {
+    tone(90, { dur: 0.16, to: 50, vol: 0.7, attack: 0.008 });
+    tone(180, { dur: 0.09, to: 100, type: 'triangle', vol: 0.3, attack: 0.004 });
+    tone(80, { at: 0.2, dur: 0.15, to: 48, vol: 0.5, attack: 0.008 });
+    tone(160, { at: 0.2, dur: 0.08, to: 90, type: 'triangle', vol: 0.2, attack: 0.004 });
+  },
+  // your hearts just met: a warm little sparkle
+  hearts: () => {
+    [523, 659, 784, 1047].forEach((f, i) => tone(f, { at: i * 0.07, dur: 0.5, vol: 0.12 }));
+    noise({ at: 0.1, dur: 0.5, from: 4000, to: 8000, vol: 0.05, q: 3 });
+  },
   // a soft tap, for picking something
   tap: () => tone(1500, { dur: 0.05, type: 'triangle', vol: 0.18 }),
   key: () => tone(1900, { dur: 0.035, type: 'square', vol: 0.05 }),

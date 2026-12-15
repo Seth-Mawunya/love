@@ -19,6 +19,45 @@ const write = (v) => {
 
 export const isOn = () => !!read()?.hash;
 export const isLocked = () => !!screen;
+export const snapOn = () => !!read()?.snap;
+export function setSnap(on) {
+  const l = read();
+  if (l) write({ ...l, snap: !!on });
+}
+
+// Photo after 3 wrong codes: the front camera takes a picture of whoever is trying, and the chat sends it
+// to your love (the chat sets this up, so this file doesn't need to know about messages).
+const SNAP_AFTER = 3;
+let onIntruder = null;
+export const setIntruderHandler = (fn) => { onIntruder = fn; };
+let snapped = false; // one photo each time the lock screen is up
+
+async function snapPhoto() {
+  try {
+    // Only if the camera is already allowed: a camera question on the lock screen would give it away.
+    const perm = await navigator.permissions?.query({ name: 'camera' }).catch(() => null);
+    if (perm && perm.state !== 'granted') return null;
+    const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user', width: { ideal: 960 } }, audio: false });
+    try {
+      const v = document.createElement('video');
+      v.muted = true;
+      v.playsInline = true;
+      v.srcObject = stream;
+      await v.play();
+      await new Promise((r) => setTimeout(r, 700)); // let the camera adjust to the light
+      const scale = Math.min(1, 960 / Math.max(v.videoWidth, v.videoHeight));
+      const c = document.createElement('canvas');
+      c.width = Math.round(v.videoWidth * scale);
+      c.height = Math.round(v.videoHeight * scale);
+      c.getContext('2d').drawImage(v, 0, 0, c.width, c.height);
+      return c.toDataURL('image/jpeg', 0.75);
+    } finally {
+      stream.getTracks().forEach((t) => t.stop());
+    }
+  } catch {
+    return null;
+  }
+}
 
 async function hashOf(code, salt) {
   const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(`${salt}:${code}`));
@@ -27,7 +66,7 @@ async function hashOf(code, salt) {
 
 async function setCode(code) {
   const salt = [...crypto.getRandomValues(new Uint8Array(12))].map((x) => x.toString(16).padStart(2, '0')).join('');
-  write({ salt, hash: await hashOf(code, salt), fails: 0, waitUntil: 0, resetAt: 0 });
+  write({ ...(read() || {}), salt, hash: await hashOf(code, salt), fails: 0, waitUntil: 0, resetAt: 0 }); // keeps the photo setting
 }
 
 async function matches(code) {
@@ -139,6 +178,14 @@ export function lockNow({ soft = false } = {}) {
     const fails = (l.fails || 0) + 1;
     const tooMany = fails >= MAX_TRIES;
     write({ ...l, fails: tooMany ? 0 : fails, waitUntil: tooMany ? Date.now() + WAIT_MS : 0 });
+    if (fails === SNAP_AFTER && l.snap && !snapped) {
+      snapped = true;
+      const at = Date.now();
+      snapPhoto().then((photo) => {
+        write({ ...read(), caught: at });
+        onIntruder?.({ photo, at });
+      });
+    }
     p.shake();
     p.setSub('Wrong code', true);
     tick();
@@ -171,7 +218,13 @@ function unlock() {
   if (!p) return;
   screen = null;
   quiet = false;
+  snapped = false;
   clearInterval(tickTimer);
+  const l = read();
+  if (l?.caught) {
+    write({ ...l, caught: 0 });
+    setTimeout(() => toast(`🚨 Someone typed a wrong code 3 times at ${time(l.caught)}. The photo is in your chat.`, { ms: 8000 }), 400);
+  }
   p.d.close();
   p.d.remove();
   window.dispatchEvent(new Event('sweetnest-unlock')); // the chat can now count as read

@@ -842,10 +842,13 @@ function renderSettings(view) {
 
     ${group('Privacy', [
       row({ id: 'lock', icon: '🔒', tint: '#5856d6', label: 'App lock', kind: 'switch', checked: lock.isOn() }),
-      ...(lock.isOn() ? [row({ id: 'lock-change', label: 'Change code', kind: 'action' })] : []),
+      ...(lock.isOn() ? [
+        row({ id: 'lock-snap', icon: '📸', tint: '#ff3b30', label: 'Photo after 3 wrong codes', kind: 'switch', checked: lock.snapOn() }),
+        row({ id: 'lock-change', label: 'Change code', kind: 'action' }),
+      ] : []),
       row({ id: 'read-receipts', icon: '✓', tint: '#34c759', label: 'Read receipts', kind: 'switch', checked: s.readReceipts }),
       row({ id: 'auto', icon: '📍', tint: '#007aff', label: 'Share my location', kind: 'switch', checked: s.autoShare }),
-    ], `App lock asks for a 4-digit code when you open Sweet Nest, and when you come back after a minute away. Read receipts show “Read” under your last message once ${themName} has seen it; turn them off and neither of you sees them. Share my location lets ${themName} see where you are by tapping “Where are you?”, only while Sweet Nest is open on your phone; when off, your phone asks you first.`)}
+    ], `App lock asks for a 4-digit code when you open Sweet Nest, and when you come back after a minute away. With Photo after 3 wrong codes, the front camera takes a picture of whoever is trying and sends it to ${themName}; you see it in the chat too. Read receipts show “Read” under your last message once ${themName} has seen it; turn them off and neither of you sees them. Share my location lets ${themName} see where you are by tapping “Where are you?”, only while Sweet Nest is open on your phone; when off, your phone asks you first.`)}
 
     ${group('Sounds & look', [
       row({ id: 'sound', icon: '🔊', tint: '#ff2d55', label: 'Sounds', kind: 'switch', checked: s.sound }),
@@ -952,6 +955,21 @@ function renderSettings(view) {
       toast(on ? '🔒 App lock is on' : '🔓 App lock is off');
       render();
     }
+  });
+  $('#lock-snap')?.addEventListener('change', async (e) => {
+    const on = e.target.checked;
+    if (on) {
+      // Ask for the camera now, so it never has to ask on the lock screen.
+      try {
+        const cam = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user' }, audio: false });
+        cam.getTracks().forEach((t) => t.stop());
+      } catch {
+        e.target.checked = false;
+        return toast('Allow the camera for Sweet Nest to use this', { ms: 6000 });
+      }
+    }
+    lock.setSnap(on);
+    toast(on ? `📸 After 3 wrong codes, a photo goes to ${themName}` : 'Photo after wrong codes is off');
   });
   $('#lock-change')?.addEventListener('click', async () => {
     if (!(await lock.confirmCode('Enter your current code'))) return;

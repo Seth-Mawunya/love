@@ -78,6 +78,13 @@ export function init(appApi) {
     else if (d.on === false && store.get().readOn !== false) store.update((s) => { s.readOn = false; });
   });
   link.on('reacts', (d) => Array.isArray(d.list) && applyReactions(d.list));
+  // 3 wrong codes on the lock screen: tell them, with a photo of who was trying (see lock.js).
+  lock.setIntruderHandler(async ({ photo, at }) => {
+    const mine = store.nameOf(store.me());
+    add(`🚨 Someone typed the wrong code 3 times on ${mine}’s phone at ${time(at)}.${photo ? ' This is who was trying:' : ' No photo: the camera wasn’t allowed on this phone.'}`, 'text');
+    if (photo) await sendMedia('photo', photo, {}, { quiet: true });
+    push.notifyPartner({ title: '🚨 Sweet Nest', body: `Someone is trying to open ${mine}’s Sweet Nest`, path: '#/chat' });
+  });
 }
 
 function applyReactions(list) {
@@ -204,11 +211,12 @@ export function sendBuzz(k) {
   toast(`${emoji} Sent to ${store.nameOf(store.them())}`);
 }
 
-async function sendMedia(kind, data, extra = {}) {
-  if (replyTo) { extra = { ...extra, re: replyTo }; setReply?.(null); }
+async function sendMedia(kind, data, extra = {}, { quiet = false } = {}) {
+  if (replyTo && !quiet) { extra = { ...extra, re: replyTo }; setReply?.(null); }
   const id = store.uid();
   await media.put(id, data);
   add('', kind, { media: id, ...extra });
+  if (quiet) return;
   const what = kind === 'photo' ? '📷 sent you a photo' : '🎤 sent you a voice note';
   push.notifyPartner({ title: `${kind === 'photo' ? '📷' : '🎤'} ${store.nameOf(store.me())}`, body: what.slice(3), path: '#/chat' });
 }

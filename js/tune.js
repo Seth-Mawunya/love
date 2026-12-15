@@ -22,6 +22,8 @@ let joined = false; // this phone is playing along
 let needTap = false;
 let ended = false;
 let partnerIn = false;
+let watchMine = null; // null: follow what you both chose; true/false: this phone made the video big or small
+let full = false; // this phone shows the video full screen
 let skew = 0; // their clock minus mine, in ms
 let bestRtt = Infinity;
 let player = null;
@@ -34,6 +36,9 @@ const name = () => store.nameOf(store.them());
 const now = () => Date.now();
 const thumb = (id) => `https://i.ytimg.com/vi/${encodeURIComponent(id)}/mqdefault.jpg`;
 const expected = () => (cur ? (cur.playing ? cur.pos + (now() - cur.at) / 1000 : cur.pos) : 0);
+// 📺 Watch together: the same player, shown big. Turning it on shows the video big on both phones;
+// either of you can make it small again just on your own phone.
+const watching = () => joined && !needTap && (watchMine ?? !!cur?.watch);
 
 export function init(appApi) {
   api = appApi;
@@ -76,6 +81,10 @@ function onRemote(s) {
   const mine = { ...s, at: s.at - skew, rev: s.rev - skew };
   if (cur && mine.rev < cur.rev) return; // an older change crossed a newer one
   const fresh = !cur || cur.id !== mine.id;
+  if (mine.watch && !cur?.watch) {
+    watchMine = null;
+    if (joined) toast(`📺 ${name()} turned the video on`);
+  }
   cur = mine;
   ended = false;
   if (fresh && !joined) toast(`🎵 ${name()} is playing “${mine.title}”`, { onClick: () => join() });
@@ -154,19 +163,19 @@ function playNext() {
 
 let sheetPaint = null;
 
-export function open() {
+export function open({ watch = false } = {}) {
   const d = document.createElement('dialog');
   d.className = 'sheet sheet--form sheet--tall';
   d.innerHTML = `
     <div class="sheet__bar">
       <span></span>
-      <h2 class="sheet__heading">Listen together</h2>
+      <h2 class="sheet__heading">${watch ? 'Watch together' : 'Listen together'}</h2>
       <button type="button" class="sheet__btn sheet__btn--done" data-close>Done</button>
     </div>
     <div class="sheet__body">
       <form class="tune-search" role="search">
         <label class="sr-only" for="tune-q">Search for a song</label>
-        <input class="input" id="tune-q" type="search" enterkeyhint="search" autocomplete="off" placeholder="Search songs or paste a YouTube link">
+        <input class="input" id="tune-q" type="search" enterkeyhint="search" autocomplete="off" placeholder="${watch ? 'Search YouTube or paste a link' : 'Search songs or paste a YouTube link'}">
       </form>
       <div id="tune-home"></div>
       <div id="tune-found" hidden>
@@ -230,7 +239,7 @@ export function open() {
     if (e.target.closest('[data-close]')) return d.close();
     if (rm) return removeFromQueue(rm.dataset.remove);
     if (skip) {
-      if (!cur) { const first = queue()[0]; if (first) { removeFromQueue(first.q); d.close(); start(first); } return; }
+      if (!cur) { const first = queue()[0]; if (first) { removeFromQueue(first.q); d.close(); start(first, { watch }); } return; }
       playNext();
       return;
     }
@@ -239,7 +248,7 @@ export function open() {
       if (!cur) {
         // Nothing playing yet: ＋ just starts it.
         d.close();
-        return start(song);
+        return start(song, { watch });
       }
       addToQueue(song);
       toast(`Added to Up next 🎵`, { ms: 1800 });
@@ -247,7 +256,7 @@ export function open() {
     }
     if (pick) {
       d.close();
-      start(results[Number(pick.dataset.i)]);
+      start(results[Number(pick.dataset.i)], { watch });
     }
   });
 
@@ -265,13 +274,15 @@ export function open() {
     const mySeq = ++seq;
     note.textContent = 'Searching…';
     try {
-      const r = await fetch(SEARCH + encodeURIComponent(q));
-      const { items = [] } = await r.json();
+      // A slow or dropped connection gets one more try before we give up.
+      const get = async () => (await fetch(SEARCH + encodeURIComponent(q))).json();
+      const { items = [] } = await get().catch(() => new Promise((r) => setTimeout(r, 700)).then(get));
       if (mySeq !== seq) return;
       results = items;
+      const thing = watch ? 'video' : 'song';
       note.textContent = items.length
-        ? cur ? 'Tap a song to play it now, or ＋ to add it to Up next.' : 'Tap a song to play it for both of you.'
-        : 'Nothing found. Try the artist and song name.';
+        ? cur ? `Tap a ${thing} to play it now, or ＋ to add it to Up next.` : watch ? 'Tap a video to watch it together.' : 'Tap a song to play it for both of you.'
+        : watch ? 'Nothing found. Try different words.' : 'Nothing found. Try the artist and song name.';
       showResults();
     } catch {
       if (mySeq === seq) note.textContent = 'Couldn’t search right now. Check your internet, or paste a YouTube link.';
@@ -293,13 +304,36 @@ function idFromLink(text) {
 }
 
 // Called from a tap, so the phone lets the music start.
-async function start(song) {
+async function start(song, { watch } = {}) {
   if (!cur) measure();
-  share({ id: song.id, title: song.title, by: song.by, len: song.len, playing: true, pos: 0 });
+  const patch = { id: song.id, title: song.title, by: song.by, len: song.len, playing: true, pos: 0 };
+  if (watch) { patch.watch = true; watchMine = null; }
+  share(patch);
   await join();
   if (!link.isTogether()) {
-    push.notifyPartner({ title: `🎵 ${store.nameOf(store.me())}`, body: `wants to listen to “${song.title}” with you`, path: '#/home' });
+    const what = cur.watch ? `wants to watch “${song.title}” with you` : `wants to listen to “${song.title}” with you`;
+    push.notifyPartner({ title: `${cur.watch ? '📺' : '🎵'} ${store.nameOf(store.me())}`, body: what, path: '#/home' });
   }
+}
+
+// Big video on: for both of you. Small: only on this phone.
+function toggleWatch() {
+  if (!cur) return;
+  if (watching()) {
+    watchMine = false;
+    full = false;
+  } else if (!cur.watch) {
+    share({ watch: true, pos: player?.getCurrentTime?.() ?? expected() });
+    watchMine = null;
+  } else {
+    watchMine = true;
+  }
+  paint();
+}
+
+function toggleFull() {
+  full = !full;
+  paint();
 }
 
 /* ---------------- the player ---------------- */
@@ -431,6 +465,8 @@ function togglePlay() {
 
 function stopLocal() {
   cur = null;
+  watchMine = null;
+  full = false;
   joined = false;
   needTap = false;
   ended = false;
@@ -453,6 +489,9 @@ export function paint() {
   if (!bar) return;
   bar.hidden = !cur;
   bar.classList.toggle('tunebar--tap', needTap);
+  bar.classList.toggle('tunebar--watch', !!cur && watching());
+  bar.classList.toggle('tunebar--full', !!cur && watching() && full);
+  document.body.classList.toggle('watching-full', !!cur && watching() && full);
   if (!cur) return;
   // The video slot is built once and kept: moving or rebuilding it would restart the song.
   if (!bar.querySelector('.tunebar__video')) {
@@ -468,6 +507,8 @@ export function paint() {
       else if (act === 'join') join();
       else if (act === 'toggle') togglePlay();
       else if (act === 'next') playNext();
+      else if (act === 'watch') toggleWatch();
+      else if (act === 'full') toggleFull();
       else if (act === 'stop') stopBoth();
       else if (act === 'dismiss') stopLocal();
     });
@@ -487,14 +528,18 @@ export function paint() {
         : queue().length && !needTap
           ? `${partnerIn ? `🎧 With ${name()}` : `Waiting for ${name()}`} · ${queue().length} up next`
         : partnerIn
-          ? `🎧 Listening with ${name()}`
+          ? watching() ? `📺 Watching with ${name()}` : `🎧 Listening with ${name()}`
           : `Waiting for ${name()} to join`;
   const btns = bar.querySelector('.tunebar__btns');
   const playIcon = ended ? '↻' : cur.playing ? '❚❚' : '▶';
   btns.innerHTML = joined
     ? `<button type="button" class="tunebar__btn" data-tune="toggle" aria-label="${ended ? 'Play again' : cur.playing ? 'Pause for both' : 'Play for both'}">${playIcon}</button>
-       ${queue().length ? '<button type="button" class="tunebar__btn" data-tune="next" aria-label="Next song in Up next">⏭</button>' : ''}
-       <button type="button" class="tunebar__btn tunebar__btn--x" data-tune="stop" aria-label="Stop the music for both">✕</button>`
+       ${queue().length ? '<button type="button" class="tunebar__btn" data-tune="next" aria-label="Next in Up next">⏭</button>' : ''}
+       ${watching()
+         ? `<button type="button" class="tunebar__btn" data-tune="full" aria-label="${full ? 'Exit full screen' : 'Full screen'}">${full ? '⤡' : '⛶'}</button>
+            <button type="button" class="tunebar__btn" data-tune="watch" aria-label="Make the video small">▾</button>`
+         : '<button type="button" class="tunebar__btn" data-tune="watch" aria-label="Watch the video together">📺</button>'}
+       <button type="button" class="tunebar__btn tunebar__btn--x" data-tune="stop" aria-label="Stop for both">✕</button>`
     : `<button type="button" class="btn btn--primary btn--small" data-tune="join">Listen</button>
        <button type="button" class="tunebar__btn tunebar__btn--x" data-tune="dismiss" aria-label="Not now">✕</button>`;
 }

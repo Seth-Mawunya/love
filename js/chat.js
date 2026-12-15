@@ -33,6 +33,7 @@ const TRAY = [
   ['buzz:hug', '🤗', 'Hug'],
   ['buzz:miss', '🥺', 'Miss you'],
   ['tune', '🎵', 'Listen together'],
+  ['watch', '📺', 'Watch together'],
   ['go:#/games', '🎮', 'Games'],
   ['go:#/where', '📍', 'Location'],
   ['go:#/love', '💌', 'Love notes'],
@@ -547,6 +548,7 @@ export function render(view) {
     if (kind === 'buzz') sendBuzz(arg);
     else if (kind === 'go') api.go(arg);
     else if (kind === 'tune') tune.open();
+    else if (kind === 'watch') tune.open({ watch: true });
   });
   view.querySelector('#photo').addEventListener('click', () => setTimeout(() => showTray(false), 300));
 

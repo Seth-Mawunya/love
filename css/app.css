@@ -1408,3 +1408,21 @@ dialog.sheet--tall .sheet__body { min-height: 55vh; }
   font-size: 1.15rem; font-weight: 700; cursor: pointer;
 }
 .tune-row__btn--x { color: var(--c-muted); font-size: 0.9rem; font-weight: 400; }
+
+/* 📺 Watch together: the same player, shown big above the tabs (or full screen) */
+.tunebar--watch { flex-wrap: wrap; row-gap: var(--space-2); }
+.tunebar--watch .tunebar__video { width: 100%; height: auto; aspect-ratio: 16 / 9; order: -1; border-radius: 10px; }
+.tunebar--watch .tunebar__btn { width: 36px; }
+.tunebar--full {
+  position: fixed; inset: 0; z-index: 40;
+  margin: 0; border-radius: 0; box-shadow: none;
+  align-content: center;
+  padding: calc(env(safe-area-inset-top) + var(--space-2)) var(--space-3) calc(env(safe-area-inset-bottom) + var(--space-2));
+  background: #000;
+}
+.tunebar--full .tunebar__video { border-radius: 0; }
+.tunebar--full .tunebar__text, .tunebar--full .tunebar__btn { color: #fff; }
+.tunebar--full .tunebar__text small { color: rgba(255, 255, 255, 0.7); }
+@media (orientation: landscape) {
+  .tunebar--full .tunebar__video { width: auto; height: calc(100dvh - 72px); margin: 0 auto; }
+}

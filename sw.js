@@ -1,5 +1,5 @@
 // Keeps the app files on the phone so it opens fast. Bump VERSION when you change files.
-const VERSION = 'sweetnest-20261215-091512';
+const VERSION = 'sweetnest-20261215-092930';
 const SHELL = [
   './',
   'index.html',

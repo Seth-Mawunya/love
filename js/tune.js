@@ -39,6 +39,7 @@ export function init(appApi) {
   api = appApi;
   link.on('tune', (d) => onRemote(d.s));
   link.on('tune-in', (d) => { partnerIn = !!d.on; paint(); });
+  link.on('tune-q', (d) => mergeQueue(d.items, true));
   link.on('tune-ping', (d) => link.send({ t: 'tune-pong', a: d.a, b: now() }));
   link.on('tune-pong', (d) => {
     const rtt = now() - d.a;
@@ -54,6 +55,7 @@ export function init(appApi) {
     // Tell the phone that just arrived what's playing.
     if (cur) setTimeout(() => cur && link.send({ t: 'tune', s: cur }), 400);
     link.send({ t: 'tune-in', on: joined });
+    if ((store.get().tuneQ || []).length) sendQueue();
   });
   link.onPresence((p) => { if (p !== 'together') partnerIn = false; paint(); });
 }
@@ -89,61 +91,188 @@ function share(patch) {
   link.send({ t: 'tune', s: cur });
 }
 
-/* ---------------- picking a song ---------------- */
+/* ---------------- up next (the shared queue) ----------------
+   Each song in the queue has its own id. Both phones keep a copy and merge what the other sends:
+   new songs are added, and a song removed (or played) on either phone is removed on both. */
+
+const KEEP_DONE_MS = 2 * 86400000;
+const queue = () => (store.get().tuneQ || []).filter((x) => !x.del).sort((a, b) => a.ts - b.ts);
+
+function mergeQueue(items, fromThem) {
+  if (!Array.isArray(items)) return [];
+  const added = [];
+  store.update((s) => {
+    const list = s.tuneQ || (s.tuneQ = []);
+    for (const it of items) {
+      if (!it?.q || !it.id) continue;
+      const have = list.find((x) => x.q === it.q);
+      if (!have) {
+        list.push({ ...it });
+        if (!it.del) added.push(it);
+      } else if (it.del && !have.del) {
+        have.del = it.del;
+      }
+    }
+    s.tuneQ = list.filter((x) => !x.del || now() - x.del < KEEP_DONE_MS);
+  });
+  if (fromThem && added.length) {
+    toast(added.length === 1 ? `🎵 ${name()} added “${added[0].title}” to Up next` : `🎵 ${name()} added ${added.length} songs to Up next`);
+  }
+  paint();
+  sheetPaint?.();
+  return added;
+}
+
+const sendQueue = () => link.send({ t: 'tune-q', items: store.get().tuneQ || [] });
+
+function addToQueue(song) {
+  const item = { q: now().toString(36) + Math.random().toString(36).slice(2, 6), id: song.id, title: song.title, by: song.by, len: song.len, who: store.me(), ts: now() };
+  mergeQueue([item]);
+  sendQueue();
+}
+
+function removeFromQueue(q) {
+  store.update((s) => { const it = (s.tuneQ || []).find((x) => x.q === q); if (it) it.del = now(); });
+  sendQueue();
+  paint();
+  sheetPaint?.();
+}
+
+// Play the first song in Up next for both of you. Called from a tap (Skip) or when a song ends.
+function playNext() {
+  const next = queue()[0];
+  if (!next) return false;
+  store.update((s) => { const it = (s.tuneQ || []).find((x) => x.q === next.q); if (it) it.del = now(); });
+  sendQueue();
+  share({ id: next.id, title: next.title, by: next.by, len: next.len, playing: true, pos: 0 });
+  follow();
+  sheetPaint?.();
+  return true;
+}
+
+/* ---------------- the song sheet: search, now playing, up next ---------------- */
+
+let sheetPaint = null;
 
 export function open() {
   const d = document.createElement('dialog');
   d.className = 'sheet sheet--form sheet--tall';
   d.innerHTML = `
     <div class="sheet__bar">
-      <button type="button" class="sheet__btn" data-close>Cancel</button>
-      <h2 class="sheet__heading">Listen together</h2>
       <span></span>
+      <h2 class="sheet__heading">Listen together</h2>
+      <button type="button" class="sheet__btn sheet__btn--done" data-close>Done</button>
     </div>
     <div class="sheet__body">
       <form class="tune-search" role="search">
         <label class="sr-only" for="tune-q">Search for a song</label>
         <input class="input" id="tune-q" type="search" enterkeyhint="search" autocomplete="off" placeholder="Search songs or paste a YouTube link">
       </form>
-      <p class="group__foot" id="tune-note">Pick a song and it plays on both phones at the same time. ${esc(name())} gets a note to join.</p>
-      <ul class="tune-results" id="tune-results"></ul>
+      <div id="tune-home"></div>
+      <div id="tune-found" hidden>
+        <p class="group__foot" id="tune-note"></p>
+        <ul class="tune-results" id="tune-results"></ul>
+      </div>
     </div>`;
   const input = d.querySelector('#tune-q');
+  const home = d.querySelector('#tune-home');
+  const found = d.querySelector('#tune-found');
   const list = d.querySelector('#tune-results');
   const note = d.querySelector('#tune-note');
+  let results = [];
   let seq = 0;
   let typeTimer = 0;
 
-  const show = (items) => {
-    list.innerHTML = items
-      .map(
-        (it, i) => `<li><button type="button" class="tune-row" data-i="${i}">
-          <img class="tune-row__art" src="${thumb(it.id)}" alt="" loading="lazy">
-          <span class="tune-row__text"><strong>${esc(it.title)}</strong><small>${esc(it.by)}${it.len ? ' · ' + esc(it.len) : ''}</small></span>
-        </button></li>`
-      )
-      .join('');
-    list.onclick = (e) => {
-      const b = e.target.closest('[data-i]');
-      if (!b) return;
-      d.close();
-      start(items[Number(b.dataset.i)]);
-    };
+  const row = (it, trailing, attrs = '') => `<li class="tune-item" ${attrs}>
+      <img class="tune-row__art" src="${thumb(it.id)}" alt="" loading="lazy">
+      <span class="tune-row__text"><strong>${esc(it.title)}</strong><small>${esc(it.sub ?? `${it.by}${it.len ? ' · ' + it.len : ''}`)}</small></span>
+      ${trailing}
+    </li>`;
+
+  // With nothing typed: what's playing and what's lined up next.
+  const paintHome = () => {
+    const q = queue();
+    const playing = cur
+      ? `<h3 class="group__title">Now playing</h3>
+         <ul class="tune-results">${row({ ...cur, sub: ended ? 'Finished' : cur.playing ? `Playing · picked by ${cur.who === store.me() ? 'you' : name()}` : 'Paused' }, '')}</ul>`
+      : '';
+    const upNext = q.length
+      ? `<ul class="tune-results">${q
+          .map((it) => row(
+            { ...it, sub: `${it.by}${it.len ? ' · ' + it.len : ''} · added by ${it.who === store.me() ? 'you' : name()}` },
+            `<button type="button" class="tune-row__btn tune-row__btn--x" data-remove="${esc(it.q)}" aria-label="Remove “${esc(it.title)}” from Up next">✕</button>`
+          ))
+          .join('')}</ul>
+         ${cur ? '<button type="button" class="btn btn--block" data-skip>⏭ Play the next song now</button>' : '<button type="button" class="btn btn--primary btn--block" data-skip>▶ Start Up next</button>'}`
+      : `<p class="group__foot">Nothing lined up yet. Search for a song and tap <strong>＋</strong> to add it. When a song ends, the next one starts on both phones.</p>`;
+    home.innerHTML = `${playing}<h3 class="group__title">Up next${q.length ? ` · ${q.length}` : ''}</h3>${upNext}`;
   };
+
+  const showResults = () => {
+    const ids = new Set(queue().map((x) => x.id));
+    list.innerHTML = results
+      .map((it, i) => row(
+        it,
+        `<button type="button" class="tune-row__btn" data-add="${i}" aria-label="Add “${esc(it.title)}” to Up next">${ids.has(it.id) ? '✓' : '＋'}</button>`,
+        `data-i="${i}"`
+      ))
+      .join('');
+  };
+
+  sheetPaint = () => { if (d.open) { paintHome(); if (!found.hidden) showResults(); } };
+
+  d.addEventListener('click', async (e) => {
+    if (e.target === d) return d.close();
+    const add = e.target.closest('[data-add]');
+    const rm = e.target.closest('[data-remove]');
+    const skip = e.target.closest('[data-skip]');
+    const pick = e.target.closest('[data-i]');
+    if (e.target.closest('[data-close]')) return d.close();
+    if (rm) return removeFromQueue(rm.dataset.remove);
+    if (skip) {
+      if (!cur) { const first = queue()[0]; if (first) { removeFromQueue(first.q); d.close(); start(first); } return; }
+      playNext();
+      return;
+    }
+    if (add) {
+      const song = results[Number(add.dataset.add)];
+      if (!cur) {
+        // Nothing playing yet: ＋ just starts it.
+        d.close();
+        return start(song);
+      }
+      addToQueue(song);
+      toast(`Added to Up next 🎵`, { ms: 1800 });
+      return;
+    }
+    if (pick) {
+      d.close();
+      start(results[Number(pick.dataset.i)]);
+    }
+  });
 
   const search = async () => {
     const q = input.value.trim();
-    if (!q) return show([]);
+    found.hidden = !q;
+    home.hidden = !!q;
+    if (!q) return paintHome();
     const id = idFromLink(q);
-    if (id) return show([{ id, title: 'YouTube video', by: 'From your link', len: '' }]);
+    if (id) {
+      results = [{ id, title: 'YouTube video', by: 'From your link', len: '' }];
+      note.textContent = 'Tap to play it now, or ＋ to add it to Up next.';
+      return showResults();
+    }
     const mySeq = ++seq;
     note.textContent = 'Searching…';
     try {
       const r = await fetch(SEARCH + encodeURIComponent(q));
       const { items = [] } = await r.json();
       if (mySeq !== seq) return;
-      note.textContent = items.length ? 'Tap a song to play it for both of you.' : 'Nothing found. Try the artist and song name.';
-      show(items);
+      results = items;
+      note.textContent = items.length
+        ? cur ? 'Tap a song to play it now, or ＋ to add it to Up next.' : 'Tap a song to play it for both of you.'
+        : 'Nothing found. Try the artist and song name.';
+      showResults();
     } catch {
       if (mySeq === seq) note.textContent = 'Couldn’t search right now. Check your internet, or paste a YouTube link.';
     }
@@ -151,12 +280,11 @@ export function open() {
 
   d.querySelector('form').addEventListener('submit', (e) => { e.preventDefault(); input.blur(); search(); });
   input.addEventListener('input', () => { clearTimeout(typeTimer); typeTimer = setTimeout(search, 450); });
-  d.querySelector('[data-close]').addEventListener('click', () => d.close());
-  d.addEventListener('click', (e) => { if (e.target === d) d.close(); });
-  d.addEventListener('close', () => d.remove());
+  d.addEventListener('close', () => { sheetPaint = null; d.remove(); });
   document.body.appendChild(d);
   d.showModal();
-  setTimeout(() => input.focus(), 50);
+  paintHome();
+  if (!cur && !queue().length) setTimeout(() => input.focus(), 50);
 }
 
 function idFromLink(text) {
@@ -263,9 +391,14 @@ function onState(e) {
     clearTimeout(tapTimer);
     paint();
   } else if (e.data === YT.ENDED) {
+    // Only for the song that's meant to be playing (not one we just switched away from).
+    const endedId = player.getVideoData?.().video_id;
+    if (cur && endedId && endedId !== cur.id) return;
+    if (playNext()) return; // Up next: on to the next song, on both phones
     ended = true;
     if (cur) cur = { ...cur, playing: false, pos: 0, at: now() };
     paint();
+    sheetPaint?.();
   }
 }
 
@@ -334,6 +467,7 @@ export function paint() {
       if (act === 'pick') open();
       else if (act === 'join') join();
       else if (act === 'toggle') togglePlay();
+      else if (act === 'next') playNext();
       else if (act === 'stop') stopBoth();
       else if (act === 'dismiss') stopLocal();
     });
@@ -350,6 +484,8 @@ export function paint() {
       ? by === 'You' ? `Still playing for ${name()} · tap Listen to join` : `${by} picked this · tap Listen to join`
       : ended
         ? 'Finished · tap ↻ to play it again'
+        : queue().length && !needTap
+          ? `${partnerIn ? `🎧 With ${name()}` : `Waiting for ${name()}`} · ${queue().length} up next`
         : partnerIn
           ? `🎧 Listening with ${name()}`
           : `Waiting for ${name()} to join`;
@@ -357,6 +493,7 @@ export function paint() {
   const playIcon = ended ? '↻' : cur.playing ? '❚❚' : '▶';
   btns.innerHTML = joined
     ? `<button type="button" class="tunebar__btn" data-tune="toggle" aria-label="${ended ? 'Play again' : cur.playing ? 'Pause for both' : 'Play for both'}">${playIcon}</button>
+       ${queue().length ? '<button type="button" class="tunebar__btn" data-tune="next" aria-label="Next song in Up next">⏭</button>' : ''}
        <button type="button" class="tunebar__btn tunebar__btn--x" data-tune="stop" aria-label="Stop the music for both">✕</button>`
     : `<button type="button" class="btn btn--primary btn--small" data-tune="join">Listen</button>
        <button type="button" class="tunebar__btn tunebar__btn--x" data-tune="dismiss" aria-label="Not now">✕</button>`;

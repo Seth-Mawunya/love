@@ -41,6 +41,7 @@ const DEFAULTS = {
   letters: [], // "Open when…" letters { id, from, title, text, unlockAt, ts, openedAt, del }
   ledger: [], // love points and forfeits from games (see points.js)
   bucket: [], // bucket list { id, text, by, done, doneAt, ts, del }
+  tuneQ: [], // Listen together "Up next" { q, id, title, by, len, who, ts, del }
 };
 
 const clone = (o) => JSON.parse(JSON.stringify(o));

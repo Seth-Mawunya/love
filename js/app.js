@@ -350,23 +350,6 @@ function renderCreated(code) {
   app.querySelector('#go').addEventListener('click', enterNest);
 }
 
-function notifyControls() {
-  const st = push.state();
-  const say = {
-    on: '✅ On for this phone.',
-    off: '',
-    blocked: 'Notifications are blocked for Sweet Nest. Allow them in your phone’s settings, then come back here.',
-    'install-first': 'On iPhone, notifications work from the Home Screen app. Add Sweet Nest to your Home Screen, open it from there, and turn them on.',
-    unsupported: 'This browser can’t show notifications. Use the ntfy app below instead.',
-  }[st];
-  return `
-      ${say ? `<p class="card__hint"><strong>${say}</strong></p>` : ''}
-      ${st === 'off' ? '<button class="btn btn--primary btn--block" type="button" id="notify-on">Turn on notifications</button>' : ''}
-      <div class="btn-row">
-        <button class="btn" type="button" id="test-push">Send me a test</button>
-        ${st === 'on' ? '<button class="btn btn--ghost" type="button" id="notify-off">Turn off</button>' : ''}
-      </div>`;
-}
 
 function installCard() {
   if (isStandalone()) return '';
@@ -425,7 +408,7 @@ function startApp() {
           <span class="contact__status" id="contact-status"></span>
         </a>
         <div class="topbar__actions" id="actions" hidden>
-          <a class="icon-btn" href="#/where" aria-label="Where are you?">${ICONS.pin}</a>
+          <a class="icon-btn" href="#/where" id="pin-btn" aria-label="Where are you?">${ICONS.pin}</a>
           <button class="icon-btn" type="button" id="call-btn" aria-label="Voice call">${ICONS.phone}</button>
         </div>
         <span class="pill" id="status" role="status"></span>
@@ -535,15 +518,25 @@ function refreshTitle() {
   const them = store.nameOf(store.them());
   const titles = { home: 'Us', chat: them, where: 'Location', love: 'Love Notes', games: 'Games', settings: 'Settings' };
   const isChat = current.route === 'chat';
-  t.textContent = titles[current.route] || 'Sweet Nest';
+  const inGame = current.route === 'games' && !!current.arg;
+  // A screen opened from another one (like a game, or Location) gets the iPhone's back button and a small
+  // title in the middle; the main tabs get a large title.
+  const pushed = current.route === 'where' || inGame;
+  t.textContent = inGame ? games.titleOf(current.arg) || 'Games' : titles[current.route] || 'Sweet Nest';
   document.title = `Sweet Nest · ${t.textContent}`;
   // The chat gets an iMessage-style header: their picture and name in the middle, call and location on the right.
   t.hidden = isChat;
   document.getElementById('contact').hidden = !isChat;
-  document.getElementById('actions').hidden = !isChat;
-  document.getElementById('status').hidden = isChat;
-  document.getElementById('back').hidden = current.route !== 'where';
+  document.getElementById('actions').hidden = !(isChat || inGame);
+  document.getElementById('pin-btn').hidden = !isChat;
+  // Their status shows where it matters (the chat header, the Us page), like in Messages and WhatsApp.
+  document.getElementById('status').hidden = true;
+  const back = document.getElementById('back');
+  back.hidden = !pushed;
+  back.href = inGame ? '#/games' : '#/chat';
+  back.querySelector('span').textContent = inGame ? 'Games' : 'Chat';
   document.getElementById('topbar').classList.toggle('topbar--chat', isChat);
+  document.getElementById('topbar').classList.toggle('topbar--pushed', pushed);
   document.getElementById('contact-avatar').textContent = store.emojiOf(store.them());
   document.getElementById('contact-name').textContent = them;
   renderStatus(link.getPresence());
@@ -687,122 +680,163 @@ function renderHome(view) {
   return love.bindHome(view);
 }
 
-/* ---------------- settings ---------------- */
+/* ---------------- settings ----------------
+   Laid out like the iPhone's own Settings: your profile on top, then grouped rows with a ›, switches for
+   on/off things, and red rows at the bottom for the careful ones. Tapping a row opens a small sheet to edit it. */
 
-function nameEditor(role, label) {
-  const p = store.person(role);
-  return `
-    <fieldset class="field fieldset" data-role="${role}">
-      <legend class="field__label">${label}</legend>
-      <input class="input" name="name-${role}" value="${esc(p.name)}" maxlength="24" required aria-label="${label} name">
-      <div class="emoji-picker" role="group" aria-label="${label} emoji">
-        ${EMOJIS.map(
-          (e) => `<button type="button" data-emoji="${e}" aria-pressed="${e === p.emoji}">${e}</button>`
-        ).join('')}
-      </div>
-    </fieldset>`;
+const fmtDate = (d) => {
+  if (!d) return '';
+  try { return new Date(d + 'T12:00').toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' }); } catch { return d; }
+};
+
+// One row in a group. kind: 'nav' (opens something, shows ›), 'switch', 'action' (coloured text), 'danger'.
+function row({ id = '', icon = '', tint = '', label, value = '', kind = 'nav', checked = false, attrs = '' }) {
+  const ico = icon ? `<span class="row__icon" style="--tint:${tint || 'var(--c-primary)'}" aria-hidden="true">${icon}</span>` : '';
+  if (kind === 'switch') {
+    return `<label class="row" ${attrs}>${ico}<span class="row__label">${label}</span>
+      <input class="switch" type="checkbox" switch id="${id}" ${checked ? 'checked' : ''}></label>`;
+  }
+  return `<button type="button" class="row row--${kind}" ${id ? `id="${id}"` : ''} ${attrs}>${ico}
+    <span class="row__label">${label}</span>
+    ${value ? `<span class="row__value">${value}</span>` : ''}
+    ${kind === 'nav' ? `<span class="row__chev" aria-hidden="true">${ICONS.chevron}</span>` : ''}
+  </button>`;
 }
 
-function nestsCard() {
+const group = (title, rows, foot = '') => `
+  <section class="group">
+    ${title ? `<h2 class="group__title">${title}</h2>` : ''}
+    <div class="group__box">${rows.join('')}</div>
+    ${foot ? `<p class="group__foot">${foot}</p>` : ''}
+  </section>`;
+
+// A bottom sheet with a few fields and Cancel / Save, like editing a contact.
+function editSheet({ title, body, onOpen }) {
+  return new Promise((resolve) => {
+    const d = document.createElement('dialog');
+    d.className = 'sheet sheet--form';
+    d.innerHTML = `
+      <form method="dialog" class="sheet__form">
+        <div class="sheet__bar">
+          <button type="button" class="sheet__btn" data-cancel>Cancel</button>
+          <h2 class="sheet__heading">${esc(title)}</h2>
+          <button type="submit" class="sheet__btn sheet__btn--done">Save</button>
+        </div>
+        <div class="sheet__body">${body}</div>
+      </form>`;
+    let value = null;
+    const form = d.querySelector('form');
+    d.querySelector('[data-cancel]').addEventListener('click', () => d.close());
+    d.addEventListener('click', (e) => { if (e.target === d) d.close(); });
+    form.addEventListener('submit', (e) => {
+      e.preventDefault();
+      value = Object.fromEntries(new FormData(form));
+      d.close();
+    });
+    d.addEventListener('close', () => { d.remove(); resolve(value); });
+    document.body.appendChild(d);
+    d.showModal();
+    onOpen?.(d);
+  });
+}
+
+// Edit one person's name and emoji.
+async function editPerson(role, label) {
+  const p = store.person(role);
+  let emoji = p.emoji;
+  const got = await editSheet({
+    title: label,
+    body: `
+      <div class="sheet__avatar avatar--${role}" id="sheet-avatar">${esc(p.emoji)}</div>
+      <label class="field">
+        <span class="field__label">Name</span>
+        <input class="input" name="name" value="${esc(p.name)}" maxlength="24" required autocomplete="off">
+      </label>
+      <div class="emoji-picker" role="group" aria-label="Emoji">
+        ${EMOJIS.map((e) => `<button type="button" data-emoji="${e}" aria-pressed="${e === p.emoji}">${e}</button>`).join('')}
+      </div>`,
+    onOpen(d) {
+      d.querySelector('.emoji-picker').addEventListener('click', (e) => {
+        const b = e.target.closest('[data-emoji]');
+        if (!b) return;
+        emoji = b.dataset.emoji;
+        d.querySelector('#sheet-avatar').textContent = emoji;
+        d.querySelectorAll('[data-emoji]').forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
+      });
+    },
+  });
+  if (!got) return false;
+  savePeople({ [role]: { name: got.name, emoji } });
+  return true;
+}
+
+function savePeople(changes) {
+  const people = store.setPeople(changes);
+  link.send({ t: 'people', people });
+  refreshTitle();
+}
+
+function nestRows() {
   const active = store.activeId();
   const list = store.nests().sort((x, y) => (x.id === active ? -1 : y.id === active ? 1 : (y.lastSeen || 0) - (x.lastSeen || 0)));
-  return `
-    <section class="card" id="nests">
-      <h2>🪺 My nests</h2>
-      <p class="card__hint">${list.length > 1 ? `You have ${list.length} nests on this phone. Only the open one is connected.` : 'You can add more nests, each with its own code, chat and games.'}</p>
-      <ul class="nest-list">
-        ${list
-          .map((n) => {
-            const partner = n.partner || { name: n.role === 'a' ? 'Sugar' : 'Honey', emoji: '💗' };
-            const meP = n.me || { name: n.role === 'a' ? 'Honey' : 'Sugar' };
-            const isActive = n.id === active;
-            return `
-            <li class="nest-item">
-              <span class="avatar avatar--small avatar--${n.role === 'a' ? 'b' : 'a'}" aria-hidden="true">${esc(partner.emoji)}</span>
-              <span class="nest-item__text">
-                <strong>${n.nest ? `${esc(n.nest)} <small>· with ${esc(partner.name)}</small>` : esc(partner.name)}</strong>
-                <small>${prettyCode(n.code)} · you’re ${esc(meP.name)}${n.lastSeen ? ` · last together ${ago(n.lastSeen)}` : ''}</small>
-              </span>
-              ${isActive ? '<span class="pill pill--online">Open</span>' : `<button class="btn" type="button" data-switch="${esc(n.id)}">Open</button>`}
-            </li>`;
-          })
-          .join('')}
-      </ul>
-      <button class="btn btn--block" type="button" id="add-nest">＋ Start or join another nest</button>
-    </section>`;
+  return list.map((n) => {
+    const partner = n.partner || { name: n.role === 'a' ? 'Sugar' : 'Honey', emoji: '💗' };
+    const isActive = n.id === active;
+    return `<div class="row row--nest">
+      <span class="avatar avatar--small avatar--${n.role === 'a' ? 'b' : 'a'}" aria-hidden="true">${esc(partner.emoji)}</span>
+      <span class="row__label">${esc(n.nest || partner.name)}<small>${n.nest ? `with ${esc(partner.name)} · ` : ''}${prettyCode(n.code)}</small></span>
+      ${isActive ? '<span class="row__value">Open</span>' : `<button class="btn btn--small" type="button" data-switch="${esc(n.id)}">Open</button>`}
+    </div>`;
+  });
 }
 
 function renderSettings(view) {
   const s = store.get();
   const me = store.me();
   const them = store.them();
-  const picked = { a: s.people.a.emoji, b: s.people.b.emoji };
+  const themName = esc(store.nameOf(them));
+  const st = push.state();
+  const notifyValue = { on: 'On', off: 'Off', blocked: 'Blocked', 'install-first': 'Needs Home Screen', unsupported: 'Not on this phone' }[st];
+  const notifyFoot = {
+    on: `You’ll get a notification when ${themName} sends you something and Sweet Nest is closed. “Notify ${themName}” sends them one when they’re away.`,
+    off: `Turn on to hear about ${themName}’s messages and game moves when Sweet Nest is closed.`,
+    blocked: 'Notifications are blocked. Open your phone’s Settings → Notifications → Sweet Nest and allow them.',
+    'install-first': 'On iPhone, notifications work from the Home Screen app. Add Sweet Nest to your Home Screen, open it from there, and turn them on.',
+    unsupported: 'This browser can’t show notifications. Use the ntfy app instead (below).',
+  }[st];
+  const sp = s.special;
 
   view.innerHTML = `
-    ${nestsCard()}
+    <button type="button" class="profile" id="edit-me">
+      <span class="profile__avatar avatar--${me}" aria-hidden="true">${esc(store.emojiOf(me))}</span>
+      <span class="profile__text"><strong>${esc(store.nameOf(me))}</strong><small>Your name and picture</small></span>
+      <span class="row__chev" aria-hidden="true">${ICONS.chevron}</span>
+    </button>
 
-    <form class="card" id="names">
-      <h2>Our names</h2>
-      <p class="card__hint">Call yourselves whatever you like. Either of you can change any name, and it updates on both phones.</p>
-      <label class="field">
-        <span class="field__label">🪺 Our nest’s name</span>
-        <input class="input" name="nest" maxlength="40" placeholder="Like “Seth &amp; Dorcy” or “Our little world”" value="${esc(store.nestName())}">
-      </label>
-      ${nameEditor(me, 'You')}
-      ${nameEditor(them, 'Your love')}
-      <button class="btn btn--primary btn--block" type="submit">Save names</button>
-    </form>
+    ${group('Our nest', [
+      row({ id: 'edit-nest', icon: '🪺', tint: '#8e6c4a', label: 'Nest name', value: esc(store.nestName()) || 'Add a name' }),
+      row({ id: 'edit-them', icon: esc(store.emojiOf(them)), tint: 'var(--c-b)', label: 'Your love', value: themName }),
+      row({ id: 'copy-code', icon: '🔑', tint: '#8e8e93', label: 'Secret code', value: prettyCode(s.pair.code), kind: 'plain' }),
+      row({ id: 'invite', icon: '💌', tint: '#ff2d55', label: 'Send the invite again' }),
+    ], 'Keep your code secret: it’s how your two phones find each other. Names update on both phones.')}
 
-    <form class="card" id="special">
-      <h2>💞 Our special days</h2>
-      <label class="field">
-        <span class="field__label">Together since</span>
-        <input class="input" type="date" name="since" value="${esc(s.special.since)}" max="${love.dayKey()}">
-      </label>
-      <label class="field">
-        <span class="field__label">Next special day</span>
-        <input class="input" name="label" maxlength="40" placeholder="Anniversary, next date, birthday…" value="${esc(s.special.label)}">
-      </label>
-      <label class="field">
-        <span class="field__label">Date</span>
-        <input class="input" type="date" name="date" value="${esc(s.special.date)}">
-      </label>
-      <button class="btn btn--primary btn--block" type="submit">Save special days</button>
-      <p class="card__hint">Shows on both phones: your days together and a countdown.</p>
-    </form>
+    ${group('Special days', [
+      row({ id: 'edit-since', icon: '💞', tint: '#ff375f', label: 'Together since', value: fmtDate(sp.since) || 'Add' }),
+      row({ id: 'edit-next', icon: '📅', tint: '#ff9500', label: 'Next special day', value: sp.label ? `${esc(sp.label)}${sp.date ? ' · ' + fmtDate(sp.date) : ''}` : 'Add' }),
+    ], 'Both phones show your days together and a countdown.')}
 
-    <section class="card">
-      <h2>🎨 Colours</h2>
-      <div class="theme-picker" role="group" aria-label="Colour theme">
-        ${THEMES.map(([id, label, c]) => `<button type="button" class="theme-chip" data-theme-pick="${id}" aria-pressed="${(localStorage.getItem(THEME_KEY) || 'pink') === id}"><span class="theme-chip__dot" style="background:${c}"></span>${label}</button>`).join('')}
-      </div>
-      <p class="card__hint">Just for this phone.</p>
-    </section>
+    ${group('Notifications', [
+      st === 'on' || st === 'off'
+        ? row({ id: 'notify-switch', icon: '🔔', tint: '#ff3b30', label: 'Notifications', kind: 'switch', checked: st === 'on' })
+        : row({ icon: '🔔', tint: '#ff3b30', label: 'Notifications', value: notifyValue, kind: 'plain' }),
+      row({ id: 'push-send', icon: '📣', tint: '#ff9500', label: `Notify ${themName}`, kind: 'switch', checked: s.push.send }),
+      row({ id: 'push-preview', icon: '💬', tint: '#34c759', label: 'Show message text', kind: 'switch', checked: s.push.preview }),
+      row({ id: 'test-push', label: 'Send me a test notification', kind: 'action' }),
+    ], notifyFoot)}
 
-    <section class="card">
-      <h2>Location</h2>
-      <label class="toggle">
-        <span>Share my location with ${esc(store.nameOf(them))} when they tap “Where are you?”</span>
-        <input type="checkbox" id="auto" ${s.autoShare ? 'checked' : ''}>
-      </label>
-      <p class="card__hint">On by default. Your location is only sent while Sweet Nest is open on your phone, and you get a note each time ${esc(store.nameOf(them))} looks. Turn it off and your phone asks you first every time.</p>
-    </section>
-
-    <section class="card" id="notify">
-      <h2>🔔 Notifications</h2>
-      <p class="card__hint">Get a notification when ${esc(store.nameOf(them))} sends you something and Sweet Nest is closed.</p>
-      ${notifyControls()}
-      <label class="toggle">
-        <span>Send ${esc(store.nameOf(them))} a notification when they’re not in the app</span>
-        <input type="checkbox" id="push-send" ${s.push.send ? 'checked' : ''}>
-      </label>
-      <label class="toggle">
-        <span>Show the message text in notifications</span>
-        <input type="checkbox" id="push-preview" ${s.push.preview ? 'checked' : ''}>
-      </label>
-      <p class="card__hint">Turn off message text to send “sent you something sweet 💌” instead.</p>
-      <details class="more">
-        <summary>Phone can’t do it? Use the ntfy app instead</summary>
+    <details class="group more-ntfy">
+      <summary class="group__foot">Phone can’t do notifications? Use the free ntfy app</summary>
+      <div class="group__box group__box--pad">
         <ol class="steps">
           <li>Install ntfy: <a href="https://apps.apple.com/app/ntfy/id1625396347" target="_blank" rel="noopener">App Store</a> · <a href="https://play.google.com/store/apps/details?id=io.heckel.ntfy" target="_blank" rel="noopener">Google Play</a></li>
           <li>Open ntfy, tap <strong>+</strong> and subscribe to this name (keep the server as ntfy.sh):</li>
@@ -812,61 +846,110 @@ function renderSettings(view) {
           <button class="btn" type="button" id="copy-topic">Copy name</button>
           ${isIOS() ? '' : '<a class="btn" id="open-ntfy" href="#">Open in ntfy</a>'}
         </div>
-      </details>
-    </section>
-
-    <section class="card">
-      <h2>Sounds</h2>
-      <label class="toggle">
-        <span>Play a little chime for new messages</span>
-        <input type="checkbox" id="sound" ${s.sound ? 'checked' : ''}>
-      </label>
-    </section>
-
-    <section class="card">
-      <h2>Our nest</h2>
-      <p class="code-display">${prettyCode(s.pair.code)}</p>
-      <p class="card__hint">You are ${esc(store.emojiOf(me))} ${esc(store.nameOf(me))} on this phone. Keep this code secret: it’s how your two phones find each other.</p>
-      <button class="btn btn--block" type="button" id="invite">💌 Send the invite again</button>
-    </section>
-
-    <section class="card">
-      <h2>Careful</h2>
-      <div class="btn-row">
-        <button class="btn btn--danger" type="button" id="clear">Clear chat on this phone</button>
-        <button class="btn btn--danger" type="button" id="leave">Leave this nest</button>
       </div>
-    </section>`;
+    </details>
 
-  const form = view.querySelector('#names');
-  form.querySelectorAll('.emoji-picker').forEach((picker) => {
-    const role = picker.closest('[data-role]').dataset.role;
-    picker.addEventListener('click', (e) => {
-      const b = e.target.closest('[data-emoji]');
-      if (!b) return;
-      picked[role] = b.dataset.emoji;
-      picker.querySelectorAll('button').forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
-    });
-  });
-  form.addEventListener('submit', (e) => {
-    e.preventDefault();
-    const fd = new FormData(form);
-    const people = store.setPeople({
-      a: { name: fd.get('name-a'), emoji: picked.a },
-      b: { name: fd.get('name-b'), emoji: picked.b },
-      nest: fd.get('nest'),
-    });
-    link.send({ t: 'people', people });
-    toast('Names saved 💕');
-    refreshTitle();
-  });
+    ${group('Privacy', [
+      row({ id: 'auto', icon: '📍', tint: '#007aff', label: 'Share my location', kind: 'switch', checked: s.autoShare }),
+    ], `When on, ${themName} can see where you are by tapping “Where are you?”, only while Sweet Nest is open on your phone, and you get a note each time. When off, your phone asks you first.`)}
 
-  view.querySelector('#special').addEventListener('submit', (e) => {
-    e.preventDefault();
-    const fd = new FormData(e.target);
-    love.saveSpecial({ since: String(fd.get('since') || ''), label: String(fd.get('label') || ''), date: String(fd.get('date') || '') });
+    ${group('Sounds & look', [
+      row({ id: 'sound', icon: '🔊', tint: '#ff2d55', label: 'Sounds', kind: 'switch', checked: s.sound }),
+      `<div class="row row--themes"><span class="row__icon" style="--tint:#af52de" aria-hidden="true">🎨</span><span class="row__label">Colour</span>
+        <span class="theme-dots" role="group" aria-label="Colour theme">
+          ${THEMES.map(([id, label, c]) => `<button type="button" class="theme-dot" data-theme-pick="${id}" aria-label="${label}" aria-pressed="${(localStorage.getItem(THEME_KEY) || 'pink') === id}" style="--dot:${c}"></button>`).join('')}
+        </span></div>`,
+    ], 'Sounds for messages, games and the heart. The colour is just for this phone.')}
+
+    ${group('My nests', [
+      ...nestRows(),
+      row({ id: 'add-nest', label: 'Start or join another nest', kind: 'action' }),
+    ], 'Each nest has its own code, chat and games. Only the open one is connected.')}
+
+    ${group('', [
+      row({ id: 'clear', label: 'Clear chat on this phone', kind: 'danger' }),
+      row({ id: 'leave', label: 'Leave this nest', kind: 'danger' }),
+    ])}
+    <p class="group__foot center">Sweet Nest 💞</p>`;
+
+  const $ = (sel) => view.querySelector(sel);
+
+  $('#edit-me').addEventListener('click', async () => { if (await editPerson(me, 'You')) { toast('Saved 💕'); render(); } });
+  $('#edit-them').addEventListener('click', async () => { if (await editPerson(them, 'Your love')) { toast('Saved 💕'); render(); } });
+  $('#edit-nest').addEventListener('click', async () => {
+    const got = await editSheet({
+      title: 'Nest name',
+      body: `<label class="field"><span class="field__label">Our nest’s name</span>
+        <input class="input" name="nest" maxlength="40" value="${esc(store.nestName())}" placeholder="Like “Seth &amp; Dorcy” or “Our little world”" autocomplete="off"></label>`,
+    });
+    if (!got) return;
+    savePeople({ nest: got.nest });
+    toast('Saved 🪺');
+    render();
+  });
+  const saveSpecial = (patch) => {
+    const cur = store.get().special;
+    love.saveSpecial({ since: cur.since || '', label: cur.label || '', date: cur.date || '', ...patch });
     toast('Saved 💞');
+    render();
+  };
+  $('#edit-since').addEventListener('click', async () => {
+    const got = await editSheet({
+      title: 'Together since',
+      body: `<label class="field"><span class="field__label">The day you got together</span>
+        <input class="input" type="date" name="since" value="${esc(sp.since)}" max="${love.dayKey()}"></label>`,
+    });
+    if (got) saveSpecial({ since: got.since });
   });
+  $('#edit-next').addEventListener('click', async () => {
+    const got = await editSheet({
+      title: 'Next special day',
+      body: `<label class="field"><span class="field__label">What is it?</span>
+        <input class="input" name="label" maxlength="40" placeholder="Anniversary, next date, birthday…" value="${esc(sp.label)}"></label>
+        <label class="field"><span class="field__label">Date</span>
+        <input class="input" type="date" name="date" value="${esc(sp.date)}"></label>`,
+    });
+    if (got) saveSpecial({ label: got.label, date: got.date });
+  });
+  $('#copy-code').addEventListener('click', async () => {
+    try {
+      await navigator.clipboard.writeText(prettyCode(s.pair.code));
+      toast('Code copied 📋');
+    } catch {
+      toast('Your code: ' + prettyCode(s.pair.code));
+    }
+  });
+  $('#invite').addEventListener('click', () => shareInvite(s.pair.code));
+
+  $('#notify-switch')?.addEventListener('change', async (e) => {
+    const sw = e.target;
+    sw.disabled = true;
+    if (sw.checked) {
+      const why = await push.enable();
+      sw.disabled = false;
+      if (why) { sw.checked = false; return toast(why, { ms: 6000 }); }
+      toast('🔔 Notifications are on');
+    } else {
+      await push.disable();
+      sw.disabled = false;
+      toast('Notifications are off on this phone');
+    }
+    render();
+  });
+  $('#test-push').addEventListener('click', async (e) => {
+    const b = e.currentTarget;
+    b.disabled = true;
+    const ok = await push.testMine();
+    b.disabled = false;
+    if (ok) {
+      store.update((x) => { x.push.setupDone = true; });
+      toast('Sent! You should see it in a moment 🔔');
+    } else toast('Couldn’t send it. Turn notifications on first, and check your internet.');
+  });
+  $('#push-send').addEventListener('change', (e) => store.update((x) => { x.push.send = e.target.checked; }));
+  $('#push-preview').addEventListener('change', (e) => store.update((x) => { x.push.preview = e.target.checked; }));
+  $('#auto').addEventListener('change', (e) => store.update((x) => { x.autoShare = e.target.checked; }));
+  $('#sound').addEventListener('change', (e) => store.update((x) => { x.sound = e.target.checked; }));
   view.querySelectorAll('[data-theme-pick]').forEach((b) =>
     b.addEventListener('click', () => {
       localStorage.setItem(THEME_KEY, b.dataset.themePick);
@@ -874,13 +957,14 @@ function renderSettings(view) {
       view.querySelectorAll('[data-theme-pick]').forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
     })
   );
-  view.querySelector('#auto').addEventListener('change', (e) => store.update((st) => { st.autoShare = e.target.checked; }));
+
   push.topicFor(me).then((topic) => {
-    const t = view.querySelector('#topic');
-    if (t) t.textContent = topic;
-    const open = view.querySelector('#open-ntfy');
+    const t = $('#topic');
+    if (!t) return;
+    t.textContent = topic;
+    const open = $('#open-ntfy');
     if (open) open.href = `ntfy://ntfy.sh/${topic}`;
-    view.querySelector('#copy-topic').addEventListener('click', async () => {
+    $('#copy-topic').addEventListener('click', async () => {
       try {
         await navigator.clipboard.writeText(topic);
         toast('Name copied — paste it in ntfy');
@@ -889,41 +973,15 @@ function renderSettings(view) {
       }
     });
   });
-  view.querySelector('#notify-on')?.addEventListener('click', async (e) => {
-    e.target.disabled = true;
-    const why = await push.enable();
-    e.target.disabled = false;
-    if (why) return toast(why, { ms: 6000 });
-    toast('🔔 Notifications are on');
-    render();
-  });
-  view.querySelector('#notify-off')?.addEventListener('click', async () => {
-    await push.disable();
-    toast('Notifications are off on this phone');
-    render();
-  });
-  view.querySelector('#test-push').addEventListener('click', async (e) => {
-    e.target.disabled = true;
-    const ok = await push.testMine();
-    e.target.disabled = false;
-    if (ok) {
-      store.update((st) => { st.push.setupDone = true; });
-      toast('Sent! You should see it in a moment 🔔');
-    } else toast('Couldn’t send it. Turn notifications on first, and check your internet.');
-  });
-  view.querySelector('#push-send').addEventListener('change', (e) => store.update((st) => { st.push.send = e.target.checked; }));
-  view.querySelector('#push-preview').addEventListener('change', (e) => store.update((st) => { st.push.preview = e.target.checked; }));
-  view.querySelector('#sound').addEventListener('change', (e) => store.update((st) => { st.sound = e.target.checked; }));
-  view.querySelector('#invite').addEventListener('click', () => shareInvite(s.pair.code));
 
-  view.querySelector('#clear').addEventListener('click', async () => {
+  $('#clear').addEventListener('click', async () => {
     const ok = await ask({
       title: 'Clear chat?',
       text: 'This removes the messages from this phone only. It can’t be undone.',
       actions: [{ label: 'Clear chat', value: true, style: 'danger' }, { label: 'Keep it', value: false }],
     });
     if (ok) {
-      store.update((st) => { st.messages = []; st.unread = 0; });
+      store.update((x) => { x.messages = []; x.unread = 0; });
       toast('Chat cleared on this phone');
     }
   });
@@ -936,7 +994,7 @@ function renderSettings(view) {
       location.reload();
     })
   );
-  view.querySelector('#add-nest').addEventListener('click', () => {
+  $('#add-nest').addEventListener('click', () => {
     current.cleanup?.();
     link.stop();
     store.startNew();
@@ -944,7 +1002,7 @@ function renderSettings(view) {
     renderWelcome({ adding: true });
   });
 
-  view.querySelector('#leave').addEventListener('click', async () => {
+  $('#leave').addEventListener('click', async () => {
     const others = store.nests().length - 1;
     const ok = await ask({
       title: 'Leave this nest?',

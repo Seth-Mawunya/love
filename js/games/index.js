@@ -3,7 +3,6 @@ import * as link from '../link.js';
 import { esc, toast } from '../ui.js';
 import * as push from '../push.js';
 import * as chat from '../chat.js';
-import * as voice from '../voice.js';
 import { time } from '../ui.js';
 import * as sfx from '../sound.js';
 import * as points from '../points.js';
@@ -116,6 +115,12 @@ function ctxFor(g) {
 }
 
 // For the chat's game cards: what to show for a game right now.
+// The title shown in the top bar inside a game.
+export function titleOf(id) {
+  const g = GAMES.find((x) => x.id === id);
+  return g ? g.title : '';
+}
+
 export function describe(id) {
   const g = GAMES.find((x) => x.id === id);
   if (!g) return null;
@@ -190,11 +195,6 @@ export function render(view, arg) {
 
   const ctx = ctxFor(g);
   view.innerHTML = `
-    <div class="game-head">
-      <a class="btn btn--ghost" href="#/games">← Games</a>
-      <h2>${g.emoji} ${esc(g.title)}</h2>
-      <button class="btn btn--small" type="button" id="talk">📞 Talk</button>
-    </div>
     <p class="game-sub" id="game-away"></p>
     <section class="card" id="game-box"></section>
     <div id="game-result"></div>
@@ -215,12 +215,6 @@ export function render(view, arg) {
   const away = view.querySelector('#game-away');
   let cleanup = null;
 
-  // 📞 Talk: a voice call that keeps going while you play (and while you switch games).
-  const talk = view.querySelector('#talk');
-  const paintTalk = (st = voice.getState()) => { talk.hidden = st !== 'idle'; };
-  talk.addEventListener('click', () => voice.start());
-  paintTalk();
-  const unVoice = voice.onChange(paintTalk);
 
   // A little chat under the game: the last few messages and a box to reply.
   const list = view.querySelector('#gchat-list');
@@ -313,7 +307,6 @@ export function render(view, arg) {
 
   return () => {
     unStatus();
-    unVoice();
     unChat();
     cleanup?.();
     openId = null;

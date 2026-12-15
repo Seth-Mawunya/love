@@ -933,6 +933,7 @@ dialog.photo-view img { max-width: 94vw; max-height: 80dvh; border-radius: var(-
 }
 .callbar[hidden] { display: none; }
 .callbar__text { flex: 1; min-width: 0; margin: 0; font-weight: 800; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.callbar__note { display: block; white-space: normal; font-weight: 400; font-size: var(--fs-xs); opacity: 0.85; }
 .callbar--ringing { animation: ring-glow 1.2s ease-in-out infinite; }
 @keyframes ring-glow { 50% { background: var(--c-bg-accent); } }
 .btn--small { min-height: 36px; padding: var(--space-1) var(--space-3); font-size: var(--fs-s); flex: none; }

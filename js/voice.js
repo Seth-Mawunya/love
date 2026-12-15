@@ -1,6 +1,11 @@
 // Voice calls while you play (or anywhere in the app). The sound goes straight between the two phones
-// over the same link as live chat, so it only works while you're both in the app.
-// A call bar above the tabs shows the call, so you can keep talking while you switch games.
+// over the same link as live chat. A call bar above the tabs shows the call, so you can keep talking
+// while you switch screens.
+//
+// Leaving the app doesn't end the call. If the connection drops (you switched apps, the phone paused us),
+// the call goes on hold and reconnects by itself when you're both back, for up to HOLD_MS.
+// Note: iPhone pauses a web app's microphone while it's in the background, so there your love hears you
+// again once you come back. Android usually keeps talking in the background.
 import * as store from './store.js';
 import * as link from './link.js';
 import * as push from './push.js';
@@ -8,8 +13,10 @@ import { esc, toast, vibrate, chime } from './ui.js';
 
 const RING_EVERY_MS = 2500;
 const GIVE_UP_MS = 40000;
+const HOLD_MS = 3 * 60000; // how long a dropped call waits on hold for you both to come back
+const REDIAL_MS = 8000; // a reconnect attempt that hasn't brought sound back by then is tried again
 
-let state = 'idle'; // idle | calling | ringing | joining | live
+let state = 'idle'; // idle | calling | ringing | joining | live | held
 let mc = null;
 let local = null;
 let startedAt = 0;
@@ -18,6 +25,11 @@ let ringTimer = null;
 let giveUp = null;
 let clock = null;
 let sound = null;
+let holdTimer = null;
+let retryTimer = null;
+let dialedAt = 0;
+let redialing = false;
+let theyLeft = false; // my love stepped out of the app during the call
 const listeners = new Set();
 
 const name = () => store.nameOf(store.them());
@@ -31,7 +43,33 @@ export function onChange(fn) {
 function set(s) {
   state = s;
   paint();
+  mediaSession(s === 'live' || s === 'held');
   listeners.forEach((fn) => fn(s));
+}
+
+// Shows the call on the lock screen / notification shade (where the phone supports it), with hang-up and
+// mute buttons. Playing call audio this way also helps Android keep the call going in the background.
+function mediaSession(on) {
+  const ms = navigator.mediaSession;
+  if (!ms) return;
+  const actions = { hangup: hangUp, togglemicrophone: toggleMute };
+  try {
+    if (on) {
+      ms.metadata = new MediaMetadata({
+        title: `📞 Call with ${name()}`,
+        artist: 'Sweet Nest',
+        artwork: [{ src: 'icons/icon-192.png', sizes: '192x192', type: 'image/png' }],
+      });
+      ms.playbackState = 'playing';
+      ms.setMicrophoneActive?.(!muted);
+    } else {
+      ms.metadata = null;
+      ms.playbackState = 'none';
+    }
+    for (const [a, fn] of Object.entries(actions)) {
+      try { ms.setActionHandler(a, on ? fn : null); } catch { /* this phone doesn't have that button */ }
+    }
+  } catch { /* not supported: fine */ }
 }
 
 export function init() {
@@ -51,10 +89,131 @@ export function init() {
   });
   link.on('_close', () => {
     if (state === 'idle') return;
+    if (state === 'live' || state === 'held') return hold(); // wait for each other instead of hanging up
     toast('📞 The call dropped: you’re not connected any more');
     end(false);
   });
-  window.addEventListener('pagehide', () => end(true));
+  link.on('_open', () => tryResume());
+  link.on('call-away', () => { theyLeft = true; paint(); });
+  link.on('call-back', () => { theyLeft = false; paint(); });
+  link.on('call-resume', () => {
+    if (state === 'live') hold(); // they lost the sound but we didn't notice: reconnect
+    else if (state === 'held') tryResume();
+  });
+  document.addEventListener('visibilitychange', () => {
+    if (state === 'idle') return;
+    if (document.hidden) link.send({ t: 'call-away' });
+    else comeBack();
+  });
+  // Only a real close of the app ends the call (not the phone putting it aside for a moment).
+  window.addEventListener('pagehide', (e) => { if (!e.persisted) end(true); });
+}
+
+/* ---------- leaving the app and coming back ---------- */
+
+const micLive = () => {
+  const t = local?.getAudioTracks()[0];
+  return !!t && t.readyState === 'live' && !t.muted;
+};
+
+// A working microphone: keep the one we have, or get a new one if the phone took it away.
+async function freshMic() {
+  if (micLive()) return false;
+  const next = await mic();
+  stopLocal();
+  local = next;
+  local.getAudioTracks().forEach((t) => { t.enabled = !muted; });
+  return true;
+}
+
+async function comeBack() {
+  link.send({ t: 'call-back' });
+  sound?.play().catch(() => {});
+  if (state === 'held') return tryResume();
+  if (state !== 'live') return;
+  // iPhone hands the microphone back a moment after you return; if it doesn't, take a new one.
+  await new Promise((r) => setTimeout(r, 900));
+  if (state !== 'live' || micLive()) return;
+  try {
+    if (!(await freshMic())) return;
+    const sender = mc?.peerConnection?.getSenders().find((x) => !x.track || x.track.kind === 'audio');
+    if (sender) await sender.replaceTrack(local.getAudioTracks()[0]);
+    else hold();
+  } catch (e) {
+    toast(micError(e));
+  }
+}
+
+// The sound stopped (connection dropped, or one of you left the app): hold the call and reconnect.
+function hold() {
+  if (state === 'calling' || state === 'ringing' || state === 'joining') return end(false);
+  if (state !== 'live' && state !== 'held') return;
+  const c = mc;
+  mc = null;
+  try { c?.close(); } catch { /* ignore */ }
+  if (state === 'live') set('held');
+  clearTimeout(holdTimer);
+  holdTimer = setTimeout(() => {
+    if (state !== 'held') return;
+    toast(`📞 The call ended: couldn’t reach ${name()} again`, { ms: 5000 });
+    end(true);
+  }, HOLD_MS);
+  clearInterval(retryTimer);
+  retryTimer = setInterval(() => {
+    if (state !== 'held') return clearInterval(retryTimer);
+    if (mc && Date.now() - dialedAt < REDIAL_MS) return; // still trying
+    if (mc) {
+      const old = mc;
+      mc = null;
+      try { old.close(); } catch { /* ignore */ }
+    }
+    tryResume();
+  }, 3000);
+  tryResume();
+}
+
+// Honey's phone redials (so the two phones don't call each other at once); Sugar's phone asks it to.
+function tryResume() {
+  if (state !== 'held' || document.hidden || !link.isOnline() || mc) return;
+  if (store.me() === 'a') redial();
+  else link.send({ t: 'call-resume' });
+}
+
+async function redial() {
+  if (state !== 'held' || redialing || mc) return;
+  redialing = true;
+  try {
+    await freshMic();
+  } catch (e) {
+    redialing = false;
+    toast(micError(e));
+    return;
+  }
+  redialing = false;
+  if (state !== 'held' || mc) return;
+  const c = link.call(local, { kind: 'voice', resume: true });
+  if (!c) return;
+  mc = c;
+  dialedAt = Date.now();
+  wire(c);
+}
+
+async function answerResume(c) {
+  const old = mc;
+  mc = c;
+  dialedAt = Date.now();
+  if (old && old !== c) {
+    try { old.close(); } catch { /* ignore */ }
+  }
+  wire(c);
+  if (state === 'live') set('held');
+  try {
+    await freshMic();
+  } catch (e) {
+    toast(micError(e));
+    return;
+  }
+  if (mc === c) c.answer(local);
 }
 
 async function mic() {
@@ -71,14 +230,22 @@ function wire(c) {
     sound.srcObject = remote;
     sound.play().catch(() => {});
     if (state === 'live') return;
+    const resumed = state === 'held';
     clearTimeout(giveUp);
+    clearTimeout(holdTimer);
+    clearInterval(retryTimer);
     stopRing();
-    startedAt = Date.now();
+    if (!resumed) startedAt = Date.now();
     set('live');
     vibrate(60);
+    if (resumed) toast(`📞 Back on the call with ${name()}`);
   });
-  c.on('close', () => { if (mc === c) end(false); });
-  c.on('error', () => { if (mc === c) end(false); });
+  c.on('close', () => { if (mc === c) hold(); });
+  c.on('error', () => { if (mc === c) hold(); });
+  const pc = c.peerConnection;
+  pc?.addEventListener?.('iceconnectionstatechange', () => {
+    if (mc === c && pc.iceConnectionState === 'failed') hold();
+  });
 }
 
 /* ---------- calling ---------- */
@@ -118,6 +285,20 @@ export async function start() {
 }
 
 function incoming(c) {
+  if (c.metadata?.resume) {
+    // Reconnecting a call that dropped. If we're both redialling, Honey's call wins.
+    if (state === 'live' || state === 'held') {
+      if (mc && state === 'held' && store.me() === 'a' && Date.now() - dialedAt < REDIAL_MS) {
+        try { c.close(); } catch { /* ignore */ }
+        return;
+      }
+      answerResume(c);
+    } else {
+      link.send({ t: 'call-end' }); // that call is already over here
+      try { c.close(); } catch { /* ignore */ }
+    }
+    return;
+  }
   if (state !== 'idle') {
     link.send({ t: 'call-no' });
     try { c.close(); } catch { /* ignore */ }
@@ -160,16 +341,20 @@ export function toggleMute() {
   if (!local) return;
   muted = !muted;
   local.getAudioTracks().forEach((t) => { t.enabled = !muted; });
+  navigator.mediaSession?.setMicrophoneActive?.(!muted);
   paint();
 }
 
 function end(tellThem) {
   if (state === 'idle') return;
   if (tellThem) link.send({ t: 'call-end' });
-  const wasLive = state === 'live';
+  const wasLive = state === 'live' || state === 'held';
   const c = mc;
   mc = null;
   clearTimeout(giveUp);
+  clearTimeout(holdTimer);
+  clearInterval(retryTimer);
+  theyLeft = false;
   stopRing();
   try { c?.close(); } catch { /* ignore */ }
   stopLocal();
@@ -226,8 +411,14 @@ export function paint() {
        <button class="btn btn--small btn--primary" type="button" data-call="yes">Accept</button>`,
     ],
     joining: ['📞 Connecting…', `<button class="btn btn--small" type="button" data-call="end">End</button>`],
+    held: [
+      `⏸️ On hold · reconnecting to ${who}…<small class="callbar__note">It picks up again by itself when you’re both in the app.</small>`,
+      `<button class="btn btn--small btn--end" type="button" data-call="end">End</button>`,
+    ],
     live: [
-      `🔊 Talking with ${who} · <span id="call-time">${fmt(Date.now() - startedAt)}</span>`,
+      `🔊 Talking with ${who} · <span id="call-time">${fmt(Date.now() - startedAt)}</span>${
+        theyLeft ? `<small class="callbar__note">${who} stepped out of the app. You may not hear them until they’re back.</small>` : ''
+      }`,
       `<button class="btn btn--small" type="button" data-call="mute" aria-pressed="${muted}">${muted ? '🔇 Unmute' : '🎤 Mute'}</button>
        <button class="btn btn--small btn--end" type="button" data-call="end">End</button>`,
     ],
@@ -239,7 +430,7 @@ export function paint() {
     if (!b) return;
     ({ end: hangUp, no: decline, yes: accept, mute: toggleMute })[b.dataset.call]?.();
   };
-  if (state === 'live') {
+  if (state === 'live' || state === 'held') {
     clock = setInterval(() => {
       const t = document.getElementById('call-time');
       if (t) t.textContent = fmt(Date.now() - startedAt);

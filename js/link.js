@@ -157,9 +157,9 @@ export function start() {
 }
 
 // Starts a voice call to my love over the same phone-to-phone link. Null if we're not both in the app.
-export function call(stream) {
+export function call(stream, metadata = { kind: 'voice' }) {
   if (!peer || !peer.open || peer.disconnected || !conn?.open) return null;
-  return peer.call(ids().theirs, stream, { metadata: { kind: 'voice' } });
+  return peer.call(ids().theirs, stream, { metadata });
 }
 
 export function stop() {

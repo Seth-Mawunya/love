@@ -36,6 +36,7 @@ const DEFAULTS = {
   daily: {}, // 'YYYY-MM-DD' -> { a: answer, b: answer }
   rituals: {}, // 'YYYY-MM-DD' -> { a: true, b: true } when each said good morning or good night
   letters: [], // "Open when…" letters { id, from, title, text, unlockAt, ts, openedAt, del }
+  ledger: [], // love points and forfeits from games (see points.js)
   bucket: [], // bucket list { id, text, by, done, doneAt, ts, del }
 };
 

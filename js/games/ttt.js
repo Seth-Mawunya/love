@@ -51,7 +51,7 @@ export default {
           .join('')}
       </div>
       <div class="btn-row">
-        <button class="btn ${s.winner ? 'btn--primary' : ''}" type="button" id="again">${s.winner ? 'Play again' : 'Restart round'}</button>
+        <button class="btn ${s.winner ? 'btn--primary' : ''}" type="button" id="again">${s.winner ? 'Play again' : s.board.some(Boolean) ? 'Give up round' : 'Restart round'}</button>
       </div>`;
 
     el.querySelector('.ttt').addEventListener('click', (e) => {
@@ -69,6 +69,7 @@ export default {
 
     el.querySelector('#again').addEventListener('click', () => {
       const starter = s.starter === 'a' ? 'b' : 'a';
+      if (!s.winner && s.board.some(Boolean)) return ctx.giveUp(fresh(starter, s.score)); // costs points
       ctx.set(fresh(starter, s.score));
     });
   },

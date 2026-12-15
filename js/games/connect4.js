@@ -60,7 +60,7 @@ export default {
           .join('')}
       </div>
       <div class="btn-row">
-        <button class="btn ${s.winner ? 'btn--primary' : ''}" type="button" id="again">${s.winner ? 'Play again' : 'Restart round'}</button>
+        <button class="btn ${s.winner ? 'btn--primary' : ''}" type="button" id="again">${s.winner ? 'Play again' : s.board.some(Boolean) ? 'Give up round' : 'Restart round'}</button>
       </div>`;
 
     el.querySelector('.c4').addEventListener('click', (e) => {
@@ -81,7 +81,9 @@ export default {
     });
 
     el.querySelector('#again').addEventListener('click', () => {
-      ctx.set(fresh(s.starter === 'a' ? 'b' : 'a', s.score));
+      const next = fresh(s.starter === 'a' ? 'b' : 'a', s.score);
+      if (!s.winner && s.board.some(Boolean)) return ctx.giveUp(next); // costs points
+      ctx.set(next);
     });
   },
 };

@@ -1018,6 +1018,61 @@ dialog.photo-view img { max-width: 94vw; max-height: 80dvh; border-radius: var(-
 .mini--text small { font-weight: 400; color: var(--c-muted); font-size: var(--fs-xs); }
 #wd-go { margin-top: var(--space-2); }
 
+/* won / lost stamp on chat game cards */
+.gcard__art { position: relative; }
+.gcard__stamp {
+  position: absolute; inset: 0;
+  display: grid; place-items: center;
+  font-size: 4.6rem; line-height: 1;
+  background: color-mix(in srgb, var(--c-surface) 62%, transparent);
+  -webkit-backdrop-filter: blur(2px);
+  backdrop-filter: blur(2px);
+  animation: stamp-in 0.5s cubic-bezier(0.2, 1.6, 0.4, 1) both;
+}
+.gcard--won .gcard__stamp { filter: drop-shadow(0 6px 14px rgba(255, 190, 0, 0.6)); }
+.gcard__x {
+  display: grid; place-items: center;
+  width: 92px; height: 92px; border-radius: 50%;
+  background: #e5242b; color: #fff;
+  font-size: 3.4rem; font-weight: 900;
+  box-shadow: 0 0 0 5px rgba(255, 255, 255, 0.85), 0 8px 20px rgba(229, 36, 43, 0.45);
+}
+@keyframes stamp-in { from { transform: scale(2.2) rotate(-14deg); opacity: 0; } to { transform: none; opacity: 1; } }
+.gcard--won { border-color: #f2b705; }
+.gcard--won .gcard__status { color: #c98a00; font-weight: 800; }
+.gcard--lost { border-color: #e5242b; }
+.gcard--lost .gcard__status { color: #e5242b; font-weight: 800; }
+.gcard__forfeit { font-size: var(--fs-xs); color: var(--c-text); background: var(--c-surface); border-radius: 8px; padding: 4px 6px; margin: 2px 0; }
+
+/* how the round went, on the game page */
+.result {
+  display: flex; flex-direction: column; align-items: center; gap: var(--space-2);
+  margin-top: var(--space-3); padding: var(--space-4) var(--space-3);
+  border-radius: 18px; text-align: center;
+  background: var(--c-surface); border: 2px solid var(--c-border);
+}
+.result--won { border-color: #f2b705; background: linear-gradient(180deg, color-mix(in srgb, #f2b705 18%, var(--c-surface)), var(--c-surface)); }
+.result--lost { border-color: #e5242b; background: linear-gradient(180deg, color-mix(in srgb, #e5242b 14%, var(--c-surface)), var(--c-surface)); }
+.result__big { font-size: 4.4rem; line-height: 1; animation: stamp-in 0.55s cubic-bezier(0.2, 1.6, 0.4, 1) both; }
+.result--lost .result__big { color: #e5242b; }
+.result__head { font-size: var(--fs-l, 1.15rem); }
+.forfeit { display: flex; flex-direction: column; align-items: center; gap: 6px; width: 100%; padding: var(--space-3); border-radius: 14px; background: var(--c-surface-2); }
+.forfeit p { margin: 0; font-weight: 600; }
+.forfeit small, .forfeit__done { color: var(--c-muted); font-size: var(--fs-xs); }
+.forfeit__tag { font-size: var(--fs-xs); font-weight: 800; text-transform: uppercase; letter-spacing: 0.04em; color: #e5242b; }
+
+/* love points on the games list */
+.points__row { display: flex; align-items: center; justify-content: center; gap: var(--space-3); margin: var(--space-2) 0; }
+.points__who { display: flex; flex-direction: column; align-items: center; min-width: 96px; padding: var(--space-2); border-radius: 16px; background: var(--c-surface-2); }
+.points__who strong { font-size: 2rem; line-height: 1.1; }
+.points__who small { color: var(--c-muted); }
+.points__who--top { box-shadow: 0 0 0 2px #f2b705 inset; }
+.points__who--top::before { content: '👑'; font-size: 1.1rem; margin-bottom: -4px; }
+.points__emoji { font-size: 1.5rem; }
+.points__vs { font-weight: 800; color: var(--c-muted); }
+.owed { list-style: none; margin: var(--space-2) 0 0; padding: 0; display: grid; gap: 6px; }
+.owed__item { display: flex; align-items: center; gap: var(--space-2); justify-content: space-between; padding: 8px 10px; border-radius: 12px; background: var(--c-surface-2); font-size: var(--fs-s); }
+
 /* ---------- voice calls ---------- */
 .callbar {
   display: flex; align-items: center; gap: var(--space-2);

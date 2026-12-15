@@ -63,6 +63,7 @@ export default {
   title: 'Word Duel',
   emoji: '🔤',
   blurb: 'Crack each other’s secret word',
+  rounds: 'solo', // points for cracking the word, no forfeit
   status(s, me, them) {
     const other = me === 'a' ? 'b' : 'a';
     const mine = s?.for?.[me];

@@ -8,6 +8,7 @@ export default {
   title: 'How Well Do You Know Me?',
   emoji: '💭',
   blurb: 'Guess each other’s answers',
+  rounds: 'solo', // points for a right guess, no forfeit
   status(s, me, them) {
     if (!s) return 'Tap to play';
     const guesser = s.asker === 'a' ? 'b' : 'a';

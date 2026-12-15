@@ -23,6 +23,7 @@ export default {
   title: 'Memory Match',
   emoji: '🃏',
   blurb: 'Find the pairs, take turns',
+  scoreKey: 'wins', // score counts pairs; round wins are in wins
   render(el, ctx) {
     const s = ctx.get() || fresh();
     const me = ctx.me();
@@ -53,7 +54,7 @@ export default {
           })
           .join('')}
       </div>
-      <button class="btn btn--block ${done ? 'btn--primary' : ''}" type="button" id="again">${done ? 'Play again' : 'New game'}</button>`;
+      <button class="btn btn--block ${done ? 'btn--primary' : ''}" type="button" id="again">${done ? 'Play again' : s.matched.some(Boolean) ? 'Give up game' : 'New game'}</button>`;
 
     el.querySelector('.mem').addEventListener('click', (e) => {
       const b = e.target.closest('button[data-i]');
@@ -87,7 +88,9 @@ export default {
     });
 
     el.querySelector('#again').addEventListener('click', () => {
-      ctx.set(fresh(s.starter === 'a' ? 'b' : 'a', { a: 0, b: 0 }, s.wins || { a: 0, b: 0 }));
+      const next = fresh(s.starter === 'a' ? 'b' : 'a', { a: 0, b: 0 }, s.wins || { a: 0, b: 0 });
+      if (!done && s.matched.some(Boolean)) return ctx.giveUp(next); // costs points
+      ctx.set(next);
     });
   },
 };

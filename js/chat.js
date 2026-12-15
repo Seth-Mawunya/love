@@ -296,11 +296,14 @@ function messageHtml(m, me, { tail, status }) {
     cls = 'msg--game';
     const who = mine ? 'You played' : `${esc(store.nameOf(m.from))} played`;
     body = info
-      ? `<button type="button" class="gcard ${info.yours ? 'gcard--yours' : ''}" data-game="${esc(m.g)}">
-          <span class="gcard__art">${info.preview || `<span class="gcard__emoji">${info.emoji}</span>`}</span>
+      ? `<button type="button" class="gcard ${info.yours ? 'gcard--yours' : ''} ${info.result ? 'gcard--' + info.result : ''}" data-game="${esc(m.g)}">
+          <span class="gcard__art">${info.preview || `<span class="gcard__emoji">${info.emoji}</span>`}
+            ${info.result ? `<span class="gcard__stamp" aria-hidden="true">${info.result === 'won' ? '🏆' : info.result === 'lost' ? '<span class="gcard__x">✕</span>' : '🤝'}</span>` : ''}
+          </span>
           <span class="gcard__cap">
             <strong>${info.emoji} ${esc(info.title)}</strong>
             <span class="gcard__status">${esc(info.status)}</span>
+            ${info.forfeit ? `<span class="gcard__forfeit">😈 ${info.forfeit.mine ? 'Your forfeit' : `${esc(store.nameOf(store.them()))}’s forfeit`}${info.forfeit.done ? ' (done ✓)' : ''}: ${esc(info.forfeit.text)}</span>` : ''}
             <small>${who} · ${info.yours ? 'Tap to play' : 'Tap to open'}</small>
           </span>
         </button>`

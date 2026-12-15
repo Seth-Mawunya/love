@@ -58,6 +58,7 @@ export default {
   title: 'Draw & Guess',
   emoji: '🖍️',
   blurb: 'Draw a secret word, guess theirs',
+  rounds: 'team', // you both score when it's guessed
   status(s, me, them) {
     if (!s) return 'Tap to play';
     const drawer = s.drawer;

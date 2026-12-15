@@ -519,6 +519,41 @@ details.card.more[open] { gap: var(--space-3); }
 .msg__buzz-text { font-size: var(--fs-xs); color: var(--c-muted); text-align: center; }
 @keyframes pop { 0% { transform: scale(0.4); } 70% { transform: scale(1.15); } 100% { transform: scale(1); } }
 
+/* replies, unsend, hold and swipe */
+.msg { touch-action: pan-y; }
+.msg__wrap { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
+.msg--swiped .msg__wrap { opacity: 0.85; }
+.msg--swiped::before { content: "↩︎"; position: absolute; left: -26px; top: 50%; transform: translateY(-50%); color: var(--c-primary); font-size: 1.1rem; }
+.msg { position: relative; }
+.msg__quote {
+  display: flex; flex-direction: column; align-items: flex-start; gap: 1px;
+  max-width: 100%; margin: 0 0 3px; padding: 5px 10px;
+  border: 0; border-left: 3px solid var(--c-primary); border-radius: 12px;
+  background: var(--c-surface-2); color: var(--c-muted);
+  font: inherit; font-size: var(--fs-xs); line-height: 1.3; text-align: left; cursor: pointer;
+}
+.msg--me .msg__quote { margin-left: auto; }
+.msg__quote strong { color: var(--c-text); font-weight: 600; }
+.msg__quote span { overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow-wrap: anywhere; }
+.msg__gone {
+  padding: 6px 12px; border: 1px solid var(--c-border); border-radius: var(--radius-bubble);
+  color: var(--c-muted); font-size: var(--fs-s); font-style: italic;
+}
+.msg--flash .msg__wrap { animation: msg-flash 1.2s ease-out; }
+@keyframes msg-flash { 0%, 40% { transform: scale(1.04); filter: brightness(0.85); } 100% { transform: none; filter: none; } }
+.replybar {
+  display: flex; align-items: center; gap: var(--space-2);
+  padding: var(--space-2) var(--space-3) 0; background: var(--c-surface);
+}
+.replybar__text {
+  flex: 1; min-width: 0; display: flex; flex-direction: column;
+  padding: 4px 10px; border-left: 3px solid var(--c-primary); border-radius: 8px;
+  background: var(--c-surface-2); font-size: var(--fs-xs);
+}
+.replybar__text strong { color: var(--c-primary); font-weight: 600; }
+.replybar__text span { color: var(--c-muted); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.replybar__x { border: 0; background: none; color: var(--c-muted); font-size: 1rem; padding: 6px; cursor: pointer; }
+
 .msg__time, .msg__status { font-size: 0.6875rem; color: var(--c-muted); padding: 2px var(--space-1) 0; }
 .msg__time { display: none; }
 .msg--show-time .msg__time { display: block; }
@@ -1426,3 +1461,38 @@ dialog.sheet--tall .sheet__body { min-height: 55vh; }
 @media (orientation: landscape) {
   .tunebar--full .tunebar__video { width: auto; height: calc(100dvh - 72px); margin: 0 auto; }
 }
+
+/* App lock: the number pad, like a phone's own lock screen */
+dialog.lock {
+  position: fixed; inset: 0; width: 100%; height: 100%; max-width: none; max-height: none; margin: 0; border: 0;
+  display: flex; flex-direction: column; align-items: center; justify-content: space-between; gap: var(--space-4);
+  padding: max(env(safe-area-inset-top), var(--space-7)) var(--space-4) max(env(safe-area-inset-bottom), var(--space-5));
+  background: var(--c-bg); color: var(--c-text);
+}
+dialog.lock::backdrop { background: var(--c-bg); }
+.lock__cancel {
+  position: absolute; top: max(env(safe-area-inset-top), var(--space-3)); left: var(--space-4);
+  border: 0; background: none; color: var(--c-primary); font: inherit; font-size: var(--fs-m); padding: var(--space-2) 0; cursor: pointer;
+}
+.lock__top { display: flex; flex-direction: column; align-items: center; gap: var(--space-2); text-align: center; }
+.lock__icon { font-size: var(--fs-emoji); }
+.lock__title { font-size: var(--fs-l); font-weight: 600; }
+.lock__sub { min-height: 1.3em; color: var(--c-muted); font-size: var(--fs-s); max-width: 280px; }
+.lock__sub--bad { color: var(--c-danger); }
+.lock__dots { display: flex; gap: var(--space-4); margin-top: var(--space-3); }
+.lock__dots i { width: 14px; height: 14px; border-radius: 50%; border: 1.5px solid var(--c-text); }
+.lock__dots i.on { background: var(--c-text); }
+.lock__dots--shake { animation: lock-shake 0.4s; }
+@keyframes lock-shake { 20%, 60% { transform: translateX(-10px); } 40%, 80% { transform: translateX(10px); } }
+.lock__pad { display: grid; grid-template-columns: repeat(3, 76px); gap: var(--space-4) var(--space-5); }
+.lock__pad--off { opacity: 0.35; pointer-events: none; }
+.lock__key {
+  width: 76px; height: 76px; border: 0; border-radius: 50%;
+  background: var(--c-surface-2); color: var(--c-text); font: inherit; font-size: 1.875rem; cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+.lock__key:active { background: var(--c-border); }
+.lock__key--del { background: none; font-size: 1.5rem; }
+.lock__foot { min-height: 2.5em; display: flex; flex-direction: column; align-items: center; gap: var(--space-1); text-align: center; max-width: 300px; color: var(--c-muted); font-size: var(--fs-s); }
+.lock__link { border: 0; background: none; color: var(--c-primary); font: inherit; font-size: var(--fs-s); padding: var(--space-1); cursor: pointer; }
+.lock__link--muted { color: var(--c-muted); }

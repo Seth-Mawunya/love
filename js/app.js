@@ -1,4 +1,5 @@
 import './wipe.js'; // must stay first: clears old nests before they're loaded
+import * as lock from './lock.js'; // straight after: the lock screen covers the app before anything shows
 import { showGuide } from './install-guide.js';
 import * as store from './store.js';
 import * as link from './link.js';
@@ -840,8 +841,11 @@ function renderSettings(view) {
     </details>
 
     ${group('Privacy', [
+      row({ id: 'lock', icon: '🔒', tint: '#5856d6', label: 'App lock', kind: 'switch', checked: lock.isOn() }),
+      ...(lock.isOn() ? [row({ id: 'lock-change', label: 'Change code', kind: 'action' })] : []),
+      row({ id: 'read-receipts', icon: '✓', tint: '#34c759', label: 'Read receipts', kind: 'switch', checked: s.readReceipts }),
       row({ id: 'auto', icon: '📍', tint: '#007aff', label: 'Share my location', kind: 'switch', checked: s.autoShare }),
-    ], `When on, ${themName} can see where you are by tapping “Where are you?”, only while Sweet Nest is open on your phone, and you get a note each time. When off, your phone asks you first.`)}
+    ], `App lock asks for a 4-digit code when you open Sweet Nest, and when you come back after a minute away. Read receipts show “Read” under your last message once ${themName} has seen it; turn them off and neither of you sees them. Share my location lets ${themName} see where you are by tapping “Where are you?”, only while Sweet Nest is open on your phone; when off, your phone asks you first.`)}
 
     ${group('Sounds & look', [
       row({ id: 'sound', icon: '🔊', tint: '#ff2d55', label: 'Sounds', kind: 'switch', checked: s.sound }),
@@ -939,6 +943,20 @@ function renderSettings(view) {
   $('#push-send').addEventListener('change', (e) => store.update((x) => { x.push.send = e.target.checked; }));
   $('#push-preview').addEventListener('change', (e) => store.update((x) => { x.push.preview = e.target.checked; }));
   $('#auto').addEventListener('change', (e) => store.update((x) => { x.autoShare = e.target.checked; }));
+  $('#read-receipts').addEventListener('change', (e) => store.update((x) => { x.readReceipts = e.target.checked; x.readSent = 0; }));
+  $('#lock').addEventListener('change', async (e) => {
+    const on = e.target.checked;
+    e.target.checked = !on; // stays as it was until the code is done
+    if (on ? await lock.chooseCode() : await lock.confirmCode('Enter your code to turn the lock off')) {
+      if (!on) lock.turnOff();
+      toast(on ? '🔒 App lock is on' : '🔓 App lock is off');
+      render();
+    }
+  });
+  $('#lock-change')?.addEventListener('click', async () => {
+    if (!(await lock.confirmCode('Enter your current code'))) return;
+    if (await lock.chooseCode()) toast('🔒 New code saved');
+  });
   $('#sound').addEventListener('change', (e) => store.update((x) => { x.sound = e.target.checked; }));
   view.querySelectorAll('[data-theme-pick]').forEach((b) =>
     b.addEventListener('click', () => {

@@ -1,12 +1,13 @@
 import * as store from './store.js';
 import * as link from './link.js';
 import * as media from './media.js';
-import { esc, toast, hearts, vibrate, chime, time } from './ui.js';
+import { esc, toast, hearts, vibrate, chime, time, ask } from './ui.js';
 import * as push from './push.js';
 import * as mailbox from './mailbox.js';
 import { ICONS } from './icons.js';
 import * as sfx from './sound.js';
 import * as tune from './tune.js';
+import * as lock from './lock.js';
 
 const BUZZ_TEXT = {
   love: ['💗', 'is thinking of you', 'You sent “thinking of you”'],
@@ -40,6 +41,8 @@ const TRAY = [
 ];
 
 let api;
+let replyTo = null; // the message being answered (its id), shown above the typing box
+let setReply = null;
 let typingTimer = null;
 let lastTypingSent = 0;
 let onTyping = null;
@@ -68,6 +71,12 @@ export function init(appApi) {
   link.on('typing', () => onTyping?.());
   setInterval(flush, 3000);
   link.on('react', (d) => applyReactions([[d.id, d.e]]));
+  link.on('unsend', (d) => typeof d.id === 'string' && removeMessage(d.id, store.them(), +d.ts));
+  link.on('read', (d) => {
+    const ts = +d.ts || 0;
+    if (ts > store.get().readTs) store.update((s) => { s.readTs = ts; s.readAt = +d.at || Date.now(); s.readOn = d.on !== false; });
+    else if (d.on === false && store.get().readOn !== false) store.update((s) => { s.readOn = false; });
+  });
   link.on('reacts', (d) => Array.isArray(d.list) && applyReactions(d.list));
 }
 
@@ -113,6 +122,61 @@ function toggleReaction(id) {
   if (e) hearts(e, 5);
 }
 
+// Unsend: the message turns into "… unsent a message" on both phones, and its photo or voice note is deleted.
+function removeMessage(id, from, ts) {
+  let mediaId = null;
+  store.update((s) => {
+    let m = s.messages.find((x) => x.id === id);
+    if (!m) {
+      // Not here yet (it's still on its way): keep a marker so it's dropped when it arrives.
+      m = { id, from, kind: 'text', text: '', ts: ts || Date.now(), st: 'got' };
+      s.messages.push(m);
+      s.messages.sort((a, b) => a.ts - b.ts);
+    }
+    if (m.from !== from) return; // only the sender can unsend
+    mediaId = m.media || null;
+    m.del = true;
+    m.text = '';
+    delete m.media;
+    delete m.react;
+    delete m.re;
+    if (m.st === 'queued') m.st = 'sent'; // never went out: nothing more to send
+  });
+  if (mediaId) media.remove(mediaId).catch(() => {});
+}
+
+export function unsend(id) {
+  const m = store.get().messages.find((x) => x.id === id);
+  if (!m || m.from !== store.me() || m.del) return;
+  removeMessage(id, store.me());
+  link.send({ t: 'unsend', id, ts: m.ts });
+}
+
+// "Read": once their newest messages are on my screen, tell their phone.
+function markRead() {
+  const s = store.get();
+  const them = store.them();
+  let newest = 0;
+  for (let i = s.messages.length - 1; i >= 0; i--) {
+    const m = s.messages[i];
+    if (m.from === them && !m.del) { newest = m.ts; break; }
+  }
+  if (!newest || newest <= s.readSent) return;
+  store.update((x) => { x.readSent = newest; });
+  link.send(s.readReceipts ? { t: 'read', ts: newest, at: Date.now() } : { t: 'read', on: false });
+}
+
+// One line about a message, for the reply quote: the words, or what it was.
+function snippet(m) {
+  if (!m) return 'Original message not found';
+  if (m.del) return 'Unsent message';
+  if (m.kind === 'photo') return '📷 Photo';
+  if (m.kind === 'voice') return `🎤 Voice note${m.dur ? ' · ' + fmtDur(m.dur) : ''}`;
+  if (m.kind === 'buzz') return (BUZZ_TEXT[m.text] || BUZZ_TEXT.love)[0];
+  if (m.kind === 'game') return `🎮 ${m.text}`;
+  return m.text.slice(0, 120);
+}
+
 function add(text, kind, extra = {}) {
   const m = { id: store.uid(), from: store.me(), text, kind, ts: Date.now(), st: 'queued', ...extra };
   store.update((s) => { s.messages.push(m); });
@@ -120,8 +184,8 @@ function add(text, kind, extra = {}) {
   return m;
 }
 
-export function sendText(text) {
-  add(text, 'text');
+export function sendText(text, re) {
+  add(text, 'text', re ? { re } : {});
   sfx.play('send');
   push.notifyPartner({ title: `💬 ${store.nameOf(store.me())}`, body: push.preview(text.slice(0, 200)), path: '#/chat' });
 }
@@ -141,6 +205,7 @@ export function sendBuzz(k) {
 }
 
 async function sendMedia(kind, data, extra = {}) {
+  if (replyTo) { extra = { ...extra, re: replyTo }; setReply?.(null); }
   const id = store.uid();
   await media.put(id, data);
   add('', kind, { media: id, ...extra });
@@ -159,7 +224,7 @@ async function boxFlush() {
   try {
     const me = store.me();
     const now = Date.now();
-    const due = store.get().messages.filter((m) => m.from === me && m.st === 'queued' && now - (m.boxed || 0) > REBOX_MS);
+    const due = store.get().messages.filter((m) => m.from === me && m.st === 'queued' && !m.del && now - (m.boxed || 0) > REBOX_MS);
     const q = [];
     for (const m of due) {
       if (m.media && !m.up) {
@@ -175,7 +240,7 @@ async function boxFlush() {
       q.push(m);
     }
     if (!q.length || link.isOnline()) return;
-    link.send({ t: 'chat', msgs: q.map(({ id, text, kind, ts, media: mid, dur, g }) => ({ id, text, kind, ts, media: mid, dur, g })) });
+    link.send({ t: 'chat', msgs: q.map(({ id, text, kind, ts, media: mid, dur, g, re }) => ({ id, text, kind, ts, media: mid, dur, g, re })) });
     const ids = new Set(q.map((m) => m.id));
     store.update((s) => s.messages.forEach((m) => { if (ids.has(m.id)) m.boxed = now; }));
   } finally {
@@ -209,7 +274,7 @@ async function flush() {
     const me = store.me();
     const now = Date.now();
     const due = (m) => now - (sentAt.get(m.id) || 0) >= (m.media ? MEDIA_RETRY_MS : RETRY_MS);
-    const q = store.get().messages.filter((m) => m.from === me && m.st === 'queued' && due(m));
+    const q = store.get().messages.filter((m) => m.from === me && m.st === 'queued' && !m.del && due(m));
     if (!q.length) return;
     q.forEach((m) => sentAt.set(m.id, now));
     for (const m of q) {
@@ -217,7 +282,7 @@ async function flush() {
       const data = await media.get(m.media);
       if (data) media.sendPieces(link.send, m.media, data);
     }
-    link.send({ t: 'chat', msgs: q.map(({ id, text, kind, ts, media: mid, dur, g }) => ({ id, text, kind, ts, media: mid, dur, g })) });
+    link.send({ t: 'chat', msgs: q.map(({ id, text, kind, ts, media: mid, dur, g, re }) => ({ id, text, kind, ts, media: mid, dur, g, re })) });
   } finally {
     flushing = false;
   }
@@ -248,6 +313,7 @@ function receive(d) {
         ...(m.media ? { media: String(m.media) } : {}),
         ...(m.dur ? { dur: Math.min(600, +m.dur || 0) } : {}),
         ...(m.g ? { g: String(m.g).slice(0, 12) } : {}),
+        ...(typeof m.re === 'string' ? { re: m.re.slice(0, 40) } : {}),
       })
     );
     s.messages.sort((a, b) => a.ts - b.ts);
@@ -283,11 +349,14 @@ function dayLabel(ts) {
 
 const fmtDur = (s) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
 
-function messageHtml(m, me, { tail, status }) {
+function messageHtml(m, me, { tail, status, byId }) {
   const mine = m.from === me;
   let body;
   let cls = '';
-  if (m.kind === 'buzz') {
+  if (m.del) {
+    cls = 'msg--gone';
+    body = `<p class="msg__gone">${mine ? 'You' : esc(store.nameOf(m.from))} unsent a message</p>`;
+  } else if (m.kind === 'buzz') {
     const [emoji, words, mineWords] = BUZZ_TEXT[m.text] || BUZZ_TEXT.love;
     cls = 'msg--buzz';
     body = `<div class="msg__buzz"><span class="msg__buzz-emoji" aria-hidden="true">${emoji}</span><span class="msg__buzz-text">${esc(mine ? mineWords : `${store.nameOf(m.from)} ${words}`)}</span></div>`;
@@ -320,8 +389,13 @@ function messageHtml(m, me, { tail, status }) {
     body = `<p class="msg__bubble">${esc(m.text)}</p>`;
   }
   const reacts = Object.values(m.react || {});
-  return `<li class="msg ${mine ? 'msg--me' : 'msg--them'} ${cls} ${tail ? 'msg--tail' : ''}" data-id="${esc(m.id)}">
+  const orig = m.re && !m.del ? byId.get(m.re) : null;
+  const quote = m.re && !m.del
+    ? `<button type="button" class="msg__quote" data-goto="${esc(m.re)}"><strong>${orig ? (orig.from === me ? 'You' : esc(store.nameOf(orig.from))) : ''}</strong><span>${esc(snippet(orig))}</span></button>`
+    : '';
+  return `<li class="msg ${mine ? 'msg--me' : 'msg--them'} ${cls} ${tail ? 'msg--tail' : ''} ${quote ? 'msg--reply' : ''}" data-id="${esc(m.id)}">
     <div class="msg__wrap">
+      ${quote}
       ${body}
       ${reacts.length ? `<span class="msg__react" aria-label="Loved">${reacts.join('')}</span>` : ''}
     </div>
@@ -359,6 +433,7 @@ export function render(view) {
             : `<button type="button" class="tray__item" data-tray="${k}"><span class="tray__icon">${icon}</span><span>${label}</span></button>`
         ).join('')}
       </div>
+      <div class="replybar" id="replybar" hidden></div>
       <form class="composer" id="chat-form">
         <button class="composer__plus" type="button" id="plus" aria-label="More: photos, kisses, games" aria-expanded="false" aria-controls="tray">${ICONS.plus}</button>
         <div class="composer__field">
@@ -442,16 +517,19 @@ export function render(view) {
     const newestCard = {};
     all.forEach((m, i) => { if (m.kind === 'game') newestCard[m.g] = i; });
     const msgs = all.filter((m, i) => m.kind !== 'game' || newestCard[m.g] === i);
-    const sig = msgs.map((m) => m.id + m.st + JSON.stringify(m.react || '') + (m.kind === 'game' ? JSON.stringify(gameInfo(m.g)) : '')).join('|');
+    const st = store.get();
+    const seeRead = st.readReceipts && st.readOn !== false;
+    const sig = (seeRead ? st.readTs : '') + '#' + msgs.map((m) => m.id + m.st + (m.del ? 'x' : '') + JSON.stringify(m.react || '') + (m.kind === 'game' ? JSON.stringify(gameInfo(m.g)) : '')).join('|');
     if (sig === lastSig) return;
     lastSig = sig;
     if (!msgs.length) {
-      list.innerHTML = `<li class="chat__empty">No messages yet.<br>Send ${esc(store.nameOf(them))} something sweet 💌<br><br><small>Messages, photos and voice notes arrive even when ${esc(store.nameOf(them))}’s app is closed. Double-tap a message to ❤️ it.</small></li>`;
+      list.innerHTML = `<li class="chat__empty">No messages yet.<br>Send ${esc(store.nameOf(them))} something sweet 💌<br><br><small>Messages, photos and voice notes arrive even when ${esc(store.nameOf(them))}’s app is closed. Double-tap a message to ❤️ it. Swipe it right to reply, or hold it for more.</small></li>`;
       return;
     }
     let html = '';
     let lastMine = -1;
-    msgs.forEach((m, i) => { if (m.from === me && m.kind !== 'buzz') lastMine = i; });
+    msgs.forEach((m, i) => { if (m.from === me && m.kind !== 'buzz' && !m.del) lastMine = i; });
+    const byId = new Map(all.map((m) => [m.id, m]));
     msgs.forEach((m, i) => {
       const prev = msgs[i - 1];
       const next = msgs[i + 1];
@@ -459,8 +537,11 @@ export function render(view) {
         html += `<li class="chat__day"><strong>${dayLabel(m.ts)}</strong> ${time(m.ts)}</li>`;
       }
       const joined = next && next.from === m.from && next.kind !== 'buzz' && next.kind !== 'game' && m.kind !== 'game' && next.ts - m.ts < GROUP_MS && dayLabel(next.ts) === dayLabel(m.ts);
-      const status = i === lastMine ? (m.st === 'queued' ? 'Sent' : 'Delivered') : '';
-      html += messageHtml(m, me, { tail: !joined, status });
+      const status = i !== lastMine ? ''
+        : m.st === 'queued' ? 'Sent'
+        : seeRead && m.ts <= st.readTs ? `Read ${time(st.readAt)}`
+        : 'Delivered';
+      html += messageHtml(m, me, { tail: !joined, status, byId });
     });
     const nearBottom = list.scrollHeight - list.scrollTop - list.clientHeight < 120;
     list.innerHTML = html;
@@ -470,7 +551,9 @@ export function render(view) {
   };
 
   const clearUnread = () => {
-    if (store.get().unread && !document.hidden) store.update((s) => { s.unread = 0; });
+    if (document.hidden || lock.isLocked()) return; // nothing counts as read behind the lock screen
+    if (store.get().unread) store.update((s) => { s.unread = 0; });
+    markRead();
   };
 
   draw();
@@ -482,11 +565,24 @@ export function render(view) {
   });
   const onVis = () => clearUnread();
   document.addEventListener('visibilitychange', onVis);
+  window.addEventListener('sweetnest-unlock', onVis);
 
   // double-tap to ❤️, tap a photo to see it big
   let lastTap = { id: null, at: 0 };
   list.addEventListener('click', (e) => {
+    if (suppressClick) { suppressClick = false; return; } // that was a hold or a swipe
     if (e.target.closest('audio')) return;
+    const go = e.target.closest('[data-goto]');
+    if (go) {
+      // Tap a reply's quote: jump to the message it answers.
+      const target = list.querySelector(`li[data-id="${CSS.escape(go.dataset.goto)}"]`);
+      if (!target) return toast('That message is too far back');
+      target.scrollIntoView({ block: 'center', behavior: 'smooth' });
+      target.classList.remove('msg--flash');
+      void target.offsetWidth;
+      target.classList.add('msg--flash');
+      return;
+    }
     const card = e.target.closest('[data-game]');
     if (card) {
       sfx.play('tap');
@@ -508,6 +604,105 @@ export function render(view) {
       if (photo) openPhoto(photo.dataset.open);
       else li.classList.toggle('msg--show-time'); // tap a message to see when it was sent
     }, DOUBLE_TAP_MS);
+  });
+
+  // Replying: a strip above the typing box shows which message you're answering.
+  const replyBar = view.querySelector('#replybar');
+  setReply = (id) => {
+    replyTo = id;
+    const m = id && store.get().messages.find((x) => x.id === id);
+    if (!m) { replyTo = null; replyBar.hidden = true; replyBar.innerHTML = ''; return; }
+    replyBar.innerHTML = `<div class="replybar__text"><strong>Replying to ${m.from === store.me() ? 'yourself' : esc(store.nameOf(m.from))}</strong><span>${esc(snippet(m))}</span></div>
+      <button type="button" class="replybar__x" aria-label="Cancel reply">✕</button>`;
+    replyBar.hidden = false;
+    showTray(false);
+    input.focus();
+  };
+  replyBar.addEventListener('click', (e) => { if (e.target.closest('.replybar__x')) setReply(null); });
+
+  // Hold a message (or right-click it) for Love, Reply, Copy and Unsend, like WhatsApp and iMessage.
+  let menuOpen = false;
+  const openMenu = async (id) => {
+    const m = store.get().messages.find((x) => x.id === id);
+    if (!m || m.del || m.kind === 'game' || menuOpen) return;
+    menuOpen = true;
+    const mine = m.from === store.me();
+    const loved = !!m.react?.[store.me()];
+    const actions = [
+      { label: 'Reply', value: 'reply' },
+      ...(m.kind !== 'buzz' ? [{ label: loved ? 'Remove ❤️' : 'Love ❤️', value: 'love' }] : []),
+      ...(m.kind === 'text' ? [{ label: 'Copy', value: 'copy' }] : []),
+      ...(mine ? [{ label: 'Unsend', value: 'unsend', style: 'danger' }] : []),
+      { label: 'Cancel', value: null, style: 'ghost' },
+    ];
+    const pick = await ask({ title: snippet(m), actions });
+    menuOpen = false;
+    if (pick === 'reply') setReply(id);
+    else if (pick === 'love') toggleReaction(id);
+    else if (pick === 'copy') {
+      navigator.clipboard?.writeText(m.text).then(() => toast('Copied'), () => toast('Couldn’t copy'));
+    } else if (pick === 'unsend') {
+      const sure = await ask({
+        title: 'Unsend this message?',
+        text: `It disappears from both phones. ${store.nameOf(store.them())} sees “${store.nameOf(store.me())} unsent a message” instead.`,
+        actions: [{ label: 'Unsend', value: true, style: 'danger' }, { label: 'Cancel', value: false, style: 'ghost' }],
+      });
+      if (sure) unsend(id);
+    }
+  };
+
+  // Swipe a message right to reply; hold it for the menu.
+  let press = null;
+  let suppressClick = false;
+  const SWIPE_PX = 56;
+  list.addEventListener('pointerdown', (e) => {
+    suppressClick = false;
+    const li = e.target.closest('li.msg[data-id]');
+    if (!li || e.button > 0 || li.classList.contains('msg--gone') || e.target.closest('audio, [data-game], [data-goto]')) return;
+    press = { li, id: li.dataset.id, x: e.clientX, y: e.clientY, dx: 0, swiping: false, long: false, touch: e.pointerType !== 'mouse' };
+    press.timer = setTimeout(() => {
+      if (!press || press.swiping) return;
+      press.long = true;
+      vibrate(15);
+      openMenu(press.id);
+    }, 450);
+  });
+  list.addEventListener('pointermove', (e) => {
+    if (!press) return;
+    const dx = e.clientX - press.x;
+    const dy = e.clientY - press.y;
+    if (!press.swiping) {
+      if (Math.abs(dx) < 8 && Math.abs(dy) < 8) return;
+      clearTimeout(press.timer);
+      if (press.touch && dx > 0 && Math.abs(dx) > Math.abs(dy) * 1.5) press.swiping = true;
+      else { press = null; return; }
+    }
+    press.dx = Math.max(0, Math.min(80, dx));
+    press.li.style.transform = `translateX(${press.dx}px)`;
+    press.li.classList.toggle('msg--swiped', press.dx >= SWIPE_PX);
+  });
+  const endPress = () => {
+    if (!press) return;
+    clearTimeout(press.timer);
+    const { li, dx, swiping, long, id } = press;
+    press = null;
+    if (long) suppressClick = true;
+    if (!swiping) return;
+    suppressClick = true;
+    li.style.transition = 'transform 0.2s';
+    li.style.transform = '';
+    li.classList.remove('msg--swiped');
+    setTimeout(() => { li.style.transition = ''; }, 220);
+    if (dx >= SWIPE_PX) { vibrate(10); setReply(id); }
+  };
+  list.addEventListener('pointerup', endPress);
+  list.addEventListener('pointercancel', endPress);
+  list.addEventListener('contextmenu', (e) => {
+    const li = e.target.closest('li.msg[data-id]');
+    if (!li || e.target.closest('audio')) return;
+    e.preventDefault(); // Android's long-press and a computer's right-click both open our menu
+    if (press) { clearTimeout(press.timer); press.long = true; }
+    openMenu(li.dataset.id);
   });
 
   const typingText = view.querySelector('#typing-text');
@@ -563,7 +758,8 @@ export function render(view) {
     e.preventDefault();
     const text = input.value.trim();
     if (!text) return;
-    sendText(text);
+    sendText(text, replyTo);
+    setReply(null);
     input.value = '';
     paintSend();
     input.focus();
@@ -620,7 +816,10 @@ export function render(view) {
   return () => {
     unsub();
     document.removeEventListener('visibilitychange', onVis);
+    window.removeEventListener('sweetnest-unlock', onVis);
     onTyping = null;
+    setReply = null;
+    replyTo = null;
     clearInterval(recTimer);
     rec?.cancel();
   };

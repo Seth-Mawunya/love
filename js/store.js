@@ -42,6 +42,10 @@ const DEFAULTS = {
   ledger: [], // love points and forfeits from games (see points.js)
   bucket: [], // bucket list { id, text, by, done, doneAt, ts, del }
   tuneQ: [], // Listen together "Up next" { q, id, title, by, len, who, ts, del }
+  readReceipts: true, // tell each other when messages have been read (both need it on to see "Read")
+  readTs: 0, // they've read my messages up to this time…
+  readAt: 0, // …and when they did
+  readSent: 0, // I've told them I read theirs up to this time
 };
 
 const clone = (o) => JSON.parse(JSON.stringify(o));

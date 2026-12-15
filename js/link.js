@@ -156,6 +156,12 @@ export function start() {
   window.addEventListener('pagehide', () => send({ t: 'bye' }));
 }
 
+// Starts a voice call to my love over the same phone-to-phone link. Null if we're not both in the app.
+export function call(stream) {
+  if (!peer || !peer.open || peer.disconnected || !conn?.open) return null;
+  return peer.call(ids().theirs, stream, { metadata: { kind: 'voice' } });
+}
+
 export function stop() {
   clearInterval(timer);
   send({ t: 'bye' });
@@ -198,6 +204,16 @@ function makePeer() {
       return;
     }
     adopt(c, store.them());
+  });
+
+  // A voice call from my love (see voice.js). Anyone else calling is hung up on.
+  p.on('call', (mc) => {
+    if (peer !== p) return;
+    if (mc.peer !== theirs) {
+      try { mc.close(); } catch { /* ignore */ }
+      return;
+    }
+    emit('_call', mc);
   });
 
   p.on('disconnected', () => {

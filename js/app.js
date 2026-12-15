@@ -10,6 +10,7 @@ import * as push from './push.js';
 import * as update from './update.js';
 import * as love from './love.js';
 import * as together from './together.js';
+import * as voice from './voice.js';
 
 const THEME_KEY = 'sweetnest.theme';
 const THEMES = [['pink', 'Pink', '#c72c66'], ['lavender', 'Lavender', '#7046cf'], ['ocean', 'Ocean', '#1a6fa3'], ['sunset', 'Sunset', '#c24a17'], ['mint', 'Mint', '#187a5c']];
@@ -371,6 +372,7 @@ function startApp() {
         <span class="pill" id="status" role="status"></span>
       </header>
       <main class="view" id="view"></main>
+      <div class="callbar" id="callbar" hidden></div>
       <nav class="tabbar" aria-label="Main">
         ${TABS.map(
           ([id, icon, label]) =>
@@ -389,6 +391,7 @@ function startApp() {
     where.init(appApi);
     games.init(appApi);
     together.init(appApi);
+    voice.init();
     link.on('_open', () => {
       store.markMet();
       link.send({ t: 'people', people: store.get().people });
@@ -412,6 +415,7 @@ function startApp() {
     link.start();
   }
   renderStatus(link.getPresence());
+  voice.paint();
   if (sessionStorage.getItem('sweetnest.seatMoved')) {
     sessionStorage.removeItem('sweetnest.seatMoved');
     const mine = store.me() === 'a' ? '🍯 Honey' : '🍬 Sugar';
@@ -425,6 +429,7 @@ function startApp() {
 // Busy = in a game, typing, or answering a question. We don't reload the app under you then.
 function isBusy() {
   if (document.querySelector('dialog[open]')) return true;
+  if (voice.inCall()) return true; // never reload in the middle of a call
   if (current.route === 'games' && current.arg) return true;
   if ((document.querySelector('#msg')?.value || '').trim()) return true;
   const el = document.activeElement;

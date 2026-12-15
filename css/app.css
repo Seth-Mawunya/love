@@ -30,7 +30,7 @@ button, input, select, textarea { font: inherit; color: inherit; }
 /* ---------- shell ---------- */
 .shell {
   display: grid;
-  grid-template-rows: auto 1fr auto;
+  grid-template-rows: auto 1fr auto auto; /* top bar, screen, call bar (only during a call), tabs */
   height: 100dvh;
   max-width: var(--content-max);
   margin: 0 auto;
@@ -696,6 +696,29 @@ dialog.photo-view img { max-width: 94vw; max-height: 80dvh; border-radius: var(-
   animation: toast-in 0.25s ease;
 }
 
+/* ---------- voice calls ---------- */
+.callbar {
+  display: flex; align-items: center; gap: var(--space-2);
+  padding: var(--space-2) var(--space-4);
+  background: var(--c-primary-soft);
+  border-top: 1px solid var(--c-border);
+}
+.callbar[hidden] { display: none; }
+.callbar__text { flex: 1; min-width: 0; margin: 0; font-weight: 800; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.callbar--ringing { animation: ring-glow 1.2s ease-in-out infinite; }
+@keyframes ring-glow { 50% { background: var(--c-bg-accent); } }
+.btn--small { min-height: 36px; padding: var(--space-1) var(--space-3); font-size: var(--fs-s); flex: none; }
+.btn--end { background: var(--c-danger); border-color: var(--c-danger); color: #fff; }
+.btn--end:hover { background: var(--c-danger); filter: brightness(0.92); }
+
+/* chat under a game */
+.gchat { gap: var(--space-2); }
+.gchat__list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--space-1); }
+.gchat__list .msg { max-width: 90%; }
+.gchat__empty { color: var(--c-muted); font-size: var(--fs-s); text-align: center; }
+.gchat__form { display: flex; gap: var(--space-2); }
+.gchat__form .input { flex: 1; min-width: 0; border-radius: var(--radius-pill); }
+
 /* ---------- toasts & hearts ---------- */
 #toasts {
   position: fixed;
@@ -736,7 +759,7 @@ dialog.photo-view img { max-width: 94vw; max-height: 80dvh; border-radius: var(-
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .couple__heart, .heart-fly, .toast { animation: none; }
+  .couple__heart, .heart-fly, .toast, .callbar--ringing { animation: none; }
 }
 
 /* ---------- iPhone Home Screen guide ---------- */

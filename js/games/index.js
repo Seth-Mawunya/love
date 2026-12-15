@@ -2,6 +2,9 @@ import * as store from '../store.js';
 import * as link from '../link.js';
 import { esc, toast } from '../ui.js';
 import * as push from '../push.js';
+import * as chat from '../chat.js';
+import * as voice from '../voice.js';
+import { time } from '../ui.js';
 import ttt from './ttt.js';
 import connect4 from './connect4.js';
 import draw from './draw.js';
@@ -71,12 +74,51 @@ export function render(view, arg) {
     <div class="game-head">
       <a class="btn btn--ghost" href="#/games">← Games</a>
       <h2>${g.emoji} ${esc(g.title)}</h2>
+      <button class="btn btn--small" type="button" id="talk">📞 Talk</button>
     </div>
     <p class="game-sub" id="game-away"></p>
-    <section class="card" id="game-box"></section>`;
+    <section class="card" id="game-box"></section>
+    <section class="card gchat" aria-label="Chat while you play">
+      <ol class="gchat__list" id="gchat-list"></ol>
+      <form class="gchat__form" id="gchat-form">
+        <label class="sr-only" for="gchat-msg">Message to ${esc(store.nameOf(store.them()))}</label>
+        <input class="input" id="gchat-msg" autocomplete="off" maxlength="500" placeholder="Say something while you play…" enterkeyhint="send">
+        <button class="btn btn--primary" type="submit">Send</button>
+      </form>
+    </section>`;
   const box = view.querySelector('#game-box');
   const away = view.querySelector('#game-away');
   let cleanup = null;
+
+  // 📞 Talk: a voice call that keeps going while you play (and while you switch games).
+  const talk = view.querySelector('#talk');
+  const paintTalk = (st = voice.getState()) => { talk.hidden = st !== 'idle'; };
+  talk.addEventListener('click', () => voice.start());
+  paintTalk();
+  const unVoice = voice.onChange(paintTalk);
+
+  // A little chat under the game: the last few messages and a box to reply.
+  const list = view.querySelector('#gchat-list');
+  const drawChat = () => {
+    const me = store.me();
+    const msgs = store.get().messages.slice(-4);
+    list.innerHTML = msgs.length
+      ? msgs.map((m) => {
+          const what = m.kind === 'photo' ? '📷 Photo' : m.kind === 'voice' ? '🎤 Voice note' : m.kind === 'buzz' ? '💗 Buzz' : m.text;
+          return `<li class="msg ${m.from === me ? 'msg--me' : ''}"><p class="msg__bubble">${esc(what)}</p><span class="msg__meta">${time(m.ts)}</span></li>`;
+        }).join('')
+      : `<li class="gchat__empty">Talk while you play: send a message here or tap 📞 Talk.</li>`;
+  };
+  drawChat();
+  const unChat = store.subscribe(drawChat);
+  view.querySelector('#gchat-form').addEventListener('submit', (e) => {
+    e.preventDefault();
+    const input = view.querySelector('#gchat-msg');
+    const text = input.value.trim();
+    if (!text) return;
+    chat.sendText(text);
+    input.value = '';
+  });
 
   const paintAway = () => {
     // Turn games just work (moves arrive later), so only live games mention it, and only once it's clear.
@@ -95,6 +137,8 @@ export function render(view, arg) {
 
   return () => {
     unStatus();
+    unVoice();
+    unChat();
     cleanup?.();
     openId = null;
     reopen = null;

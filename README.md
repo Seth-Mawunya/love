@@ -20,7 +20,7 @@ A tiny web app just for two: live chat, love buzzes, "Where are you?" location o
 | 💬 Chat | Live messages, typing indicator, photos, voice notes, and double-tap to ❤️ a message. Everything arrives even when the other app is closed: it waits in your mailbox for up to 30 days. |
 | 💗 Buzzes | Thinking of you, kiss, hug, miss you: floating hearts and a vibration (Android). |
 | 📍 Where are you? | Tap to ask. Location sharing starts on for new nests, so their phone answers by itself and shows them a note that you looked. Each person can turn it off in **Us**, and then their phone asks them first. Shows both pins, the distance and "Open in Maps". |
-| 🎮 Games | Memory Match, Rock Paper Scissors, Tic-Tac-Toe, Connect Four, Draw Together, How Well Do You Know Me?, Would You Rather, Truth or Dare. |
+| 🎮 Games | Memory Match, Rock Paper Scissors, Tic-Tac-Toe, Connect Four, Draw Together, How Well Do You Know Me?, Would You Rather, Truth or Dare. Tap **📞 Talk** in any game for a voice call that keeps going while you switch games, or use the little chat under the game. |
 | 🏠 Home | Days together and a countdown to your next special day, a 🔥 streak of days you were both in the app, moods, a question of the day, and “Hold the heart together”: when you both hold it, your phones glow and vibrate like a heartbeat. |
 | 🎨 Colours | Pink, Lavender, Ocean, Sunset or Mint, each with a dark mode. |
 | 🔔 Notifications | Built in: tap **Turn on notifications** (on Home or in **Us**) to get notified of messages, buzzes, game moves and location requests while Sweet Nest is closed. On iPhone it works from the Home Screen app (iOS 16.4+). Phones that can't do it can use the free [ntfy](https://ntfy.sh) app instead. |
@@ -46,6 +46,7 @@ js/chat.js            chat and buzzes
 js/where.js           location
 js/push.js            notifications (built in, with ntfy as a fallback)
 js/mailbox.js         locked mailbox for when you're apart
+js/voice.js           voice calls (straight between the phones) and the call bar
 js/server.js          the mailbox server's address
 server/               the mailbox server (Cloudflare Worker + Durable Object)
 js/games/*.js         games

@@ -24,6 +24,16 @@ let ended = false;
 let partnerIn = false;
 let watchMine = null; // null: follow what you both chose; true/false: this phone made the video big or small
 let full = false; // this phone shows the video full screen
+// Waiting for each other: when YouTube shows an ad (or the internet is slow) on one phone, the video
+// stands still there. That phone pauses the other one at the same spot, and when its video moves
+// again it starts both from there, so neither of you misses a bit.
+const STUCK_MS = 2500;
+const WAIT_GAP_MS = 15000; // don't ask the other phone to wait again straight away
+let waitMine = false;
+let stuckSince = 0;
+let lastT = -1;
+let lastWaitAt = 0;
+let stallTimer = 0;
 let skew = 0; // their clock minus mine, in ms
 let bestRtt = Infinity;
 let player = null;
@@ -81,6 +91,7 @@ function onRemote(s) {
   const mine = { ...s, at: s.at - skew, rev: s.rev - skew };
   if (cur && mine.rev < cur.rev) return; // an older change crossed a newer one
   const fresh = !cur || cur.id !== mine.id;
+  if (mine.wait !== store.me()) waitMine = false;
   if (mine.watch && !cur?.watch) {
     watchMine = null;
     if (joined) toast(`📺 ${name()} turned the video on`);
@@ -95,7 +106,7 @@ function onRemote(s) {
 // Change the shared state from this phone and tell the other one.
 function share(patch) {
   const t = now();
-  cur = { ...cur, ...patch, at: t, rev: t, who: store.me() };
+  cur = { ...cur, wait: null, ...patch, at: t, rev: t, who: store.me() };
   ended = false;
   link.send({ t: 'tune', s: cur });
 }
@@ -355,6 +366,8 @@ async function makePlayer(id, at) {
   paint(); // makes sure the slot exists
   return new Promise((resolve) => {
     player = new window.YT.Player('tune-yt', {
+      // YouTube's privacy-enhanced player: no tracking cookies, so fewer personalised ads.
+      host: 'https://www.youtube-nocookie.com',
       videoId: id,
       width: 160,
       height: 90,
@@ -397,11 +410,39 @@ async function follow() {
   }
   clearInterval(checkTimer);
   checkTimer = setInterval(check, CHECK_MS);
+  clearInterval(stallTimer);
+  stallTimer = setInterval(watchStall, 1000);
   paint();
 }
 
+function watchStall() {
+  if (cur?.wait && cur.wait !== store.me()) paint(); // keeps "Waiting for …" up to date
+  if (!player || !cur || !joined || ended || needTap) { stuckSince = 0; return; }
+  const t = player.getCurrentTime?.() || 0;
+  const moving = Math.abs(t - lastT) > 0.25;
+  lastT = t;
+  if (waitMine) {
+    // The ad is over (or the video loaded): carry on, both of you, from here.
+    if (moving && player.getPlayerState?.() === 1) {
+      waitMine = false;
+      share({ playing: true, pos: t });
+      paint();
+    }
+    return;
+  }
+  if (!cur.playing || moving || !partnerIn) { stuckSince = 0; return; }
+  stuckSince ||= now();
+  if (now() - stuckSince > STUCK_MS && now() - lastWaitAt > WAIT_GAP_MS) {
+    waitMine = true;
+    lastWaitAt = now();
+    stuckSince = 0;
+    share({ playing: false, pos: t, wait: store.me() });
+    paint();
+  }
+}
+
 function check() {
-  if (!player || !cur || !joined || ended) return;
+  if (!player || !cur || !joined || ended || waitMine) return; // never touch the player during its own ad
   const st = player.getPlayerState?.();
   if (cur.playing && st === 1) {
     const diff = (player.getCurrentTime() || 0) - expected();
@@ -465,6 +506,8 @@ function togglePlay() {
 
 function stopLocal() {
   cur = null;
+  waitMine = false;
+  clearInterval(stallTimer);
   watchMine = null;
   full = false;
   joined = false;
@@ -519,7 +562,12 @@ export function paint() {
   bar.querySelector('.tunebar__video').classList.toggle('tunebar__video--big', needTap);
   const by = cur.who === store.me() ? 'You' : name();
   bar.querySelector('.tunebar__text strong').textContent = cur.title;
-  bar.querySelector('.tunebar__text small').textContent = needTap
+  const waitingFor = cur.wait && cur.wait !== store.me() && !cur.playing;
+  bar.querySelector('.tunebar__text small').textContent = waitMine
+    ? `Ad or slow internet · ${name()} is waiting for you`
+    : waitingFor && joined
+      ? now() - cur.at > 45000 ? `Still waiting for ${name()} · tap ▶ to carry on` : `⏳ Waiting for ${name()} (an ad or slow internet)…`
+    : needTap
     ? 'Tap ▶ on the video (or Skip the ad) to listen along'
     : !joined
       ? by === 'You' ? `Still playing for ${name()} · tap Listen to join` : `${by} picked this · tap Listen to join`

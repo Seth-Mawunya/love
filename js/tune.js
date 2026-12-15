@@ -222,7 +222,9 @@ async function follow() {
     player.playVideo();
     clearTimeout(tapTimer);
     tapTimer = setTimeout(() => {
-      // Still not playing: this phone (usually an iPhone) wants a tap on the video itself.
+      // Still not playing: this phone (usually an iPhone) wants a tap on the video itself, or YouTube is
+      // showing an ad first. Either way the video grows so its ▶ or Skip is easy to tap; once the song
+      // really starts, it jumps to where the two of you are.
       if (joined && cur?.playing && player?.getPlayerState?.() !== 1 && player?.getPlayerState?.() !== 3) {
         needTap = true;
         paint();
@@ -343,7 +345,7 @@ export function paint() {
   const by = cur.who === store.me() ? 'You' : name();
   bar.querySelector('.tunebar__text strong').textContent = cur.title;
   bar.querySelector('.tunebar__text small').textContent = needTap
-    ? 'Tap ▶ on the video to listen along'
+    ? 'Tap ▶ on the video (or Skip the ad) to listen along'
     : !joined
       ? by === 'You' ? `Still playing for ${name()} · tap Listen to join` : `${by} picked this · tap Listen to join`
       : ended

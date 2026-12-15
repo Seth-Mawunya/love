@@ -696,6 +696,67 @@ dialog.photo-view img { max-width: 94vw; max-height: 80dvh; border-radius: var(-
   animation: toast-in 0.25s ease;
 }
 
+/* ---------- new games ---------- */
+.wd-title { margin: var(--space-2) 0 0; font-size: var(--fs-m); font-weight: 800; }
+/* Word Duel */
+.wd-grid { display: flex; flex-direction: column; gap: 6px; align-items: center; }
+.wd-row { display: grid; grid-template-columns: repeat(var(--n), 1fr); gap: 6px; width: min(100%, calc(var(--n) * 52px)); }
+.wd-cell {
+  aspect-ratio: 1; display: grid; place-items: center;
+  border: 2px solid var(--c-border); border-radius: var(--radius-s);
+  font-weight: 800; font-size: var(--fs-l); text-transform: uppercase;
+  background: var(--c-surface);
+}
+.wd-typed { border-color: var(--c-muted); }
+.wd-g { background: #3bb273; border-color: #3bb273; color: #fff; }
+.wd-y { background: #e6b422; border-color: #e6b422; color: #fff; }
+.wd-x { background: var(--c-muted); border-color: var(--c-muted); color: var(--c-surface); }
+.wd-keys { display: flex; flex-direction: column; gap: 6px; }
+.wd-keyrow { display: flex; gap: 4px; justify-content: center; }
+.wd-key {
+  flex: 1 1 0; max-width: 40px; min-height: 48px; padding: 0;
+  border: 1px solid var(--c-border); border-radius: var(--radius-s);
+  background: var(--c-surface-2); color: var(--c-text);
+  font: inherit; font-weight: 800; cursor: pointer;
+}
+.wd-key--wide { max-width: 64px; flex-grow: 1.6; font-size: var(--fs-xs); }
+.wd-key:active { transform: scale(0.94); }
+.wd-input { text-transform: uppercase; letter-spacing: 0.2em; font-weight: 800; }
+/* Two Truths & a Lie */
+.ttl-row { display: flex; gap: var(--space-2); align-items: flex-end; }
+.ttl-row .field { flex: 1; }
+.ttl-lie { display: flex; align-items: center; gap: var(--space-1); min-height: var(--tap); font-size: var(--fs-s); font-weight: 700; white-space: nowrap; cursor: pointer; }
+.ttl-list { display: flex; flex-direction: column; gap: var(--space-2); margin: 0; }
+.ttl-list--plain { padding-left: var(--space-5); }
+.ttl-list--plain li { padding: var(--space-2) 0; }
+.ttl-list--plain li span { display: block; font-size: var(--fs-xs); font-weight: 800; color: var(--c-muted); }
+.ttl-option { text-align: left; }
+.ttl-lie-item span { color: var(--c-danger) !important; }
+.ttl-true-item span { color: var(--c-ok) !important; }
+.ttl-mine-lie small { color: var(--c-muted); }
+/* Truth or Dare levels */
+.level-row { display: flex; flex-wrap: wrap; gap: var(--space-2); justify-content: center; }
+.level-row .theme-chip:disabled { opacity: 0.55; cursor: not-allowed; }
+.prompt-card--hot { background: linear-gradient(135deg, #b0124d, #e8541c); color: #fff; border-color: transparent; }
+/* Plan Our Visit */
+.visit-bar { height: 8px; border-radius: var(--radius-pill); background: var(--c-surface-2); overflow: hidden; }
+.visit-bar span { display: block; height: 100%; background: var(--c-primary); transition: width 0.3s ease; }
+.visit-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--space-2); }
+.visit-item {
+  display: flex; flex-direction: column; gap: 2px;
+  padding: var(--space-3); border-radius: var(--radius-m);
+  background: var(--c-surface-2); border: 1px solid var(--c-border);
+}
+.visit-item--match { border-color: var(--c-primary); background: var(--c-primary-soft); }
+.visit-item--open { border-style: dashed; }
+.visit-item .btn { align-self: flex-start; margin-top: var(--space-1); }
+.visit-q { font-size: var(--fs-xs); font-weight: 800; color: var(--c-muted); text-transform: uppercase; letter-spacing: 0.04em; }
+.visit-tag { font-size: var(--fs-xs); color: var(--c-muted); }
+/* Draw & Guess */
+.dg-words { display: grid; grid-template-columns: repeat(3, 1fr); gap: var(--space-2); }
+.dg-words .choice { text-transform: capitalize; }
+.dg-miss { display: inline-block; padding: 0 var(--space-2); border-radius: var(--radius-pill); background: var(--c-surface-2); text-decoration: line-through; }
+
 /* ---------- voice calls ---------- */
 .callbar {
   display: flex; align-items: center; gap: var(--space-2);

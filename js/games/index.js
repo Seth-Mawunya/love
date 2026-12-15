@@ -13,8 +13,12 @@ import wyr from './wyr.js';
 import tod from './tod.js';
 import rps from './rps.js';
 import memory from './memory.js';
+import ttl from './ttl.js';
+import wordle from './wordle.js';
+import guess from './guess.js';
+import visit from './visit.js';
 
-const GAMES = [memory, rps, ttt, connect4, draw, quiz, wyr, tod];
+const GAMES = [guess, ttl, wordle, tod, visit, memory, rps, ttt, connect4, draw, quiz, wyr];
 
 let api;
 let openId = null;
@@ -44,16 +48,24 @@ function ctxFor(g) {
   };
 }
 
+const lastToast = {}; // one "your turn?" toast per game per minute, so drawing doesn't spam
+
 export function init(appApi) {
   api = appApi;
   link.on('game', (d) => {
     const g = GAMES.find((x) => x.id === d.g);
     if (!g || !d.s || typeof d.s !== 'object') return;
     const local = store.get().games[g.id];
-    if (local && (local.ts || 0) >= (d.s.ts || 0)) return; // ours is the same or newer
-    store.update((s) => { s.games[g.id] = d.s; });
+    let next = d.s;
+    if (local && g.merge) {
+      // Games where you both play at the same time combine both phones' moves instead of picking one.
+      next = g.merge(local, d.s);
+      if (JSON.stringify(next) === JSON.stringify(local)) return;
+    } else if (local && (local.ts || 0) >= (d.s.ts || 0)) return; // ours is the same or newer
+    store.update((s) => { s.games[g.id] = next; });
     if (openId === g.id) reopen?.();
-    else if (d.live) {
+    else if (d.live && Date.now() - (lastToast[g.id] || 0) > 60000) {
+      lastToast[g.id] = Date.now();
       const them = store.them();
       toast(`${g.emoji} ${store.nameOf(them)} played ${g.title} — your turn?`, { onClick: () => api.go('#/games/' + g.id) });
     }

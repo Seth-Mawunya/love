@@ -1,0 +1,108 @@
+// Two Truths & a Lie: one of you writes three things, the other spots the lie. Then swap.
+import { scoreline, pick } from './shared.js';
+
+const THEMES = [
+  'about your childhood', 'about today', 'about your school days', 'about your family', 'about food',
+  'about something embarrassing', 'about your secret talents', 'about your dreams', 'about your first crush',
+  'about what you think of me', 'about your worst habit', 'about a trip you took', 'about your work',
+];
+
+const fresh = (teller = 'a', score = { a: 0, b: 0 }) => ({ phase: 'write', teller, items: [], lie: null, guess: null, score });
+
+let themeIdx = pick(THEMES);
+
+export default {
+  id: 'ttl',
+  title: 'Two Truths & a Lie',
+  emoji: '🤥',
+  blurb: 'Spot the lie, catch the bluff',
+  render(el, ctx) {
+    const s = ctx.get() || fresh();
+    const me = ctx.me();
+    const esc = ctx.esc;
+    const teller = s.teller;
+    const guesser = teller === 'a' ? 'b' : 'a';
+    const tellerName = esc(ctx.name(teller));
+    const guesserName = esc(ctx.name(guesser));
+    let body;
+
+    if (s.phase === 'write') {
+      body =
+        teller === me
+          ? `
+          <p class="game-status">Write two truths and one lie</p>
+          <p class="game-sub">Need an idea? Make them <strong id="theme">${esc(THEMES[themeIdx])}</strong>
+            <button class="btn btn--ghost btn--small" type="button" id="theme-btn" aria-label="Another idea">🎲</button></p>
+          <form class="stack" id="ttl-form">
+            ${[0, 1, 2]
+              .map(
+                (i) => `
+              <div class="ttl-row">
+                <label class="field">
+                  <span class="field__label">Statement ${i + 1}</span>
+                  <input class="input" name="s${i}" maxlength="160" required autocomplete="off">
+                </label>
+                <label class="ttl-lie"><input type="radio" name="lie" value="${i}" required> 🤥 Lie</label>
+              </div>`
+              )
+              .join('')}
+            <p class="game-sub">Tick the lie. The order gets shuffled, so ${guesserName} can’t tell from where it is.</p>
+            <button class="btn btn--primary btn--block" type="submit">Send to ${guesserName}</button>
+          </form>`
+          : `<p class="prompt-card">${esc(ctx.emoji(teller))} ${tellerName} is writing two truths and a lie… 🤫</p>`;
+    } else if (s.phase === 'guess') {
+      body =
+        guesser === me
+          ? `
+          <p class="game-status">Which one is the lie? 🕵️</p>
+          <div class="ttl-list">
+            ${s.items.map((t, i) => `<button class="choice ttl-option" type="button" data-g="${i}">${esc(t)}</button>`).join('')}
+          </div>`
+          : `
+          <p class="game-status">Waiting for ${guesserName} to spot the lie…</p>
+          <ol class="ttl-list ttl-list--plain">${s.items.map((t, i) => `<li class="${i === s.lie ? 'ttl-mine-lie' : ''}">${esc(t)}${i === s.lie ? ' <small>(your lie)</small>' : ''}</li>`).join('')}</ol>`;
+    } else {
+      const caught = s.guess === s.lie;
+      body = `
+        <p class="game-status">${caught ? `${guesserName} caught the lie! 🕵️` : `${tellerName} fooled ${guesserName}! 😏`}</p>
+        <ol class="ttl-list ttl-list--plain">
+          ${s.items
+            .map(
+              (t, i) => `<li class="${i === s.lie ? 'ttl-lie-item' : 'ttl-true-item'}">
+                <span>${i === s.lie ? '🤥 Lie' : '✅ True'}${i === s.guess ? ' · 👉 picked' : ''}</span>${esc(t)}</li>`
+            )
+            .join('')}
+        </ol>
+        <p class="game-sub">Now tell the story behind the truths 😄</p>
+        <button class="btn btn--primary btn--block" type="button" id="next">Next round: ${guesserName} writes</button>`;
+    }
+
+    el.innerHTML = `${scoreline(ctx, s.score)}${body}`;
+
+    el.querySelector('#theme-btn')?.addEventListener('click', () => {
+      themeIdx = pick(THEMES, themeIdx);
+      el.querySelector('#theme').textContent = THEMES[themeIdx];
+    });
+    el.querySelector('#ttl-form')?.addEventListener('submit', (e) => {
+      e.preventDefault();
+      const f = e.target;
+      const list = [0, 1, 2].map((i) => ({ t: f[`s${i}`].value.trim(), lie: f.lie.value === String(i) }));
+      if (list.some((x) => !x.t)) return;
+      for (let i = list.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [list[i], list[j]] = [list[j], list[i]];
+      }
+      ctx.set({ ...s, phase: 'guess', items: list.map((x) => x.t), lie: list.findIndex((x) => x.lie), guess: null });
+    });
+    el.querySelectorAll('[data-g]').forEach((b) =>
+      b.addEventListener('click', () => {
+        const g = +b.dataset.g;
+        const score = { ...s.score };
+        const winner = g === s.lie ? guesser : teller;
+        score[winner] = (score[winner] || 0) + 1;
+        ctx.set({ ...s, phase: 'reveal', guess: g, score });
+      })
+    );
+    el.querySelector('#next')?.addEventListener('click', () => ctx.set(fresh(guesser, s.score)));
+  },
+};

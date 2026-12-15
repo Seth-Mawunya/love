@@ -565,7 +565,7 @@ function renderHome(view) {
       <a class="action" href="#/games">
         <span class="action__icon" aria-hidden="true">🎮</span>
         <span class="action__title">Play together</span>
-        <span class="action__sub">Eight games to play</span>
+        <span class="action__sub">Twelve games to play</span>
       </a>
     </section>
 

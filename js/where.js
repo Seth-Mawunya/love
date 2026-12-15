@@ -324,6 +324,29 @@ function refreshMap(focusTheirs = false) {
   updateInfo();
 }
 
+// The map library (Leaflet) loads only when Location opens, so the app itself starts faster.
+const LEAFLET = 'https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet';
+let leaflet = null;
+function loadLeaflet() {
+  if (window.L) return Promise.resolve();
+  if (!leaflet) {
+    leaflet = new Promise((resolve, reject) => {
+      const css = document.createElement('link');
+      css.rel = 'stylesheet';
+      css.href = `${LEAFLET}.css`;
+      css.crossOrigin = '';
+      document.head.appendChild(css);
+      const js = document.createElement('script');
+      js.src = `${LEAFLET}.js`;
+      js.crossOrigin = '';
+      js.onload = () => resolve();
+      js.onerror = () => { leaflet = null; reject(new Error('map failed')); };
+      document.head.appendChild(js);
+    });
+  }
+  return leaflet;
+}
+
 export function render(view) {
   view.classList.add('view--fill');
   const them = store.them();
@@ -347,7 +370,9 @@ export function render(view) {
   });
 
   const el = view.querySelector('#map');
-  if (window.L) {
+  let gone = false;
+  const build = () => {
+    if (gone || !el.isConnected) return;
     el.innerHTML = '';
     map = window.L.map(el, { zoomControl: true, attributionControl: true }).setView([20, 0], 2);
     window.L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
@@ -358,13 +383,13 @@ export function render(view) {
     markers = {};
     setTimeout(() => map && map.invalidateSize(), 50);
     refreshMap(true);
-  } else {
-    el.innerHTML = '<p>The map couldn’t load. Check your internet.</p>';
-  }
+  };
+  loadLeaflet().then(build, () => { if (!gone) el.innerHTML = '<p>The map couldn’t load. Check your internet.</p>'; });
   updateInfo();
   const ticker = setInterval(updateInfo, 30000);
 
   return () => {
+    gone = true;
     clearInterval(ticker);
     if (map) {
       try { map.stop(); map.remove(); } catch { /* map was mid-animation */ }

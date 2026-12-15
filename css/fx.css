@@ -1,0 +1,358 @@
+/* Sweet Nest — the premium layer: a soft aurora behind everything, frosted glass, depth, rich gradients
+   and spring motion. Loaded after app.css and built only from theme.css colours, so every colour theme
+   and light/dark mode follow along.
+   Kept light on purpose: animations only move transform and opacity (the cheap things a phone's GPU
+   does for free), the background blur is only on bars and sheets, and slower phones get html.lite
+   (set in app.js), which drops the blur and the moving background. */
+
+:root {
+  --g-mix: color-mix(in oklch, var(--c-primary) 58%, var(--c-b));
+  --grad: linear-gradient(135deg, var(--c-primary), var(--g-mix));
+  --grad-soft: linear-gradient(135deg, color-mix(in srgb, var(--c-primary) 20%, transparent), color-mix(in srgb, var(--g-mix) 16%, transparent));
+  --glass: color-mix(in srgb, var(--c-surface) 66%, transparent);
+  --glass-strong: color-mix(in srgb, var(--c-surface) 80%, transparent);
+  --glass-bar: color-mix(in srgb, var(--c-surface) 58%, transparent);
+  --edge: rgba(255, 255, 255, 0.7);
+  --edge-soft: rgba(255, 255, 255, 0.35);
+  --glow: color-mix(in srgb, var(--c-primary) 42%, transparent);
+  --depth: 0 1px 1px rgba(40, 10, 30, 0.04), 0 14px 34px -18px rgba(70, 20, 50, 0.38);
+  --depth-hi: 0 2px 4px rgba(40, 10, 30, 0.06), 0 26px 50px -20px rgba(70, 20, 50, 0.5);
+  --blur: blur(22px) saturate(180%);
+  --ease-spring: cubic-bezier(0.2, 0.9, 0.25, 1.18);
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --base: #fbf6f9;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --glass: color-mix(in srgb, var(--c-surface) 58%, transparent);
+    --glass-strong: color-mix(in srgb, var(--c-surface) 76%, transparent);
+    --glass-bar: color-mix(in srgb, #17141c 62%, transparent);
+    --edge: rgba(255, 255, 255, 0.1);
+    --edge-soft: rgba(255, 255, 255, 0.06);
+    --depth: 0 1px 0 rgba(255, 255, 255, 0.04) inset, 0 18px 40px -20px rgba(0, 0, 0, 0.9);
+    --depth-hi: 0 1px 0 rgba(255, 255, 255, 0.06) inset, 0 30px 60px -22px rgba(0, 0, 0, 0.95);
+    --base: #08060c;
+  }
+}
+
+/* ---------- the aurora behind everything ---------- */
+html { background: var(--base); }
+body { background: transparent; }
+body::before {
+  content: "";
+  position: fixed; inset: -25% -25%;
+  z-index: -1; pointer-events: none;
+  background:
+    radial-gradient(34% 26% at 26% 22%, color-mix(in srgb, var(--c-primary) var(--aur, 34%), transparent), transparent 70%),
+    radial-gradient(30% 24% at 78% 30%, color-mix(in srgb, var(--c-b) var(--aur, 34%), transparent), transparent 70%),
+    radial-gradient(34% 26% at 66% 76%, color-mix(in srgb, var(--c-a) calc(var(--aur, 34%) - 8%), transparent), transparent 70%),
+    radial-gradient(28% 22% at 24% 72%, color-mix(in srgb, var(--g-mix) calc(var(--aur, 34%) - 6%), transparent), transparent 70%);
+  animation: aurora 38s ease-in-out infinite alternate;
+  will-change: transform;
+}
+@media (prefers-color-scheme: dark) {
+  :root { --aur: 40%; }
+}
+@keyframes aurora {
+  0% { transform: translate3d(0, 0, 0) rotate(0deg) scale(1); }
+  50% { transform: translate3d(4%, -3%, 0) rotate(8deg) scale(1.08); }
+  100% { transform: translate3d(-4%, 3%, 0) rotate(-6deg) scale(1.02); }
+}
+.shell, .shell[data-route="chat"], .shell[data-route="settings"] .view { background: transparent; }
+.view > * { flex-shrink: 0; } /* glass panels clip their glow; never let the screen squash them */
+
+/* ---------- bars: frosted glass ---------- */
+.topbar--pushed, .topbar--chat {
+  background: var(--glass-bar);
+  -webkit-backdrop-filter: var(--blur);
+  backdrop-filter: var(--blur);
+  border-bottom: 1px solid var(--edge-soft);
+}
+.topbar__title {
+  background: linear-gradient(110deg, var(--c-text) 10%, color-mix(in srgb, var(--c-text) 45%, var(--c-primary)) 55%, var(--c-primary) 100%);
+  -webkit-background-clip: text; background-clip: text;
+  color: transparent;
+}
+.topbar--pushed .topbar__title { background: none; color: var(--c-text); }
+.contact__avatar { box-shadow: 0 6px 16px -6px var(--glow), inset 0 1px 1px rgba(255, 255, 255, 0.5); }
+
+/* The tab bar floats: a glass capsule with a glowing pill under the open tab. */
+.tabbar {
+  margin: 0 var(--space-3) calc(var(--space-2) + env(safe-area-inset-bottom));
+  padding: 4px;
+  border-radius: 26px;
+  background: var(--glass-bar);
+  border: 1px solid var(--edge);
+  box-shadow: 0 20px 40px -18px rgba(30, 5, 25, 0.55), inset 0 1px 0 var(--edge-soft);
+  view-transition-name: tabbar;
+}
+.tabbar a { isolation: isolate; border-radius: 20px; transition: color 0.25s ease; }
+.tabbar a::before {
+  content: ""; position: absolute; inset: 1px 5px; z-index: -1;
+  border-radius: 18px; background: var(--grad-soft);
+  box-shadow: inset 0 1px 0 var(--edge-soft);
+  opacity: 0; transform: scale(0.6);
+  transition: opacity 0.25s ease, transform 0.45s var(--ease-spring);
+}
+.tabbar a[aria-current="page"]::before { opacity: 1; transform: scale(1); }
+.tabbar a[aria-current="page"] .tabbar__icon { animation: tab-hop 0.5s var(--ease-spring); }
+.tabbar a:active .tabbar__icon { transform: scale(0.86); }
+.tabbar__icon { transition: transform 0.3s var(--ease-spring); }
+@keyframes tab-hop { 0% { transform: translateY(0) scale(1); } 40% { transform: translateY(-4px) scale(1.12); } 100% { transform: none; } }
+.badge {
+  background: linear-gradient(135deg, #ff4d6d, #e3174a);
+  box-shadow: 0 4px 10px -3px rgba(227, 23, 74, 0.7);
+  animation: badge-in 0.5s var(--ease-spring);
+}
+@keyframes badge-in { from { transform: scale(0); } }
+
+/* ---------- glass surfaces with depth ---------- */
+.card, .group__box, .us-card, .gcard, .quick__btn, .segmented, .tunebar {
+  background: var(--glass);
+  border: 1px solid var(--edge);
+  box-shadow: var(--depth);
+}
+.card { border-radius: 20px; }
+.group__box { border-radius: 16px; }
+.card--tip { background: linear-gradient(135deg, color-mix(in srgb, var(--c-primary) 14%, var(--c-surface)), color-mix(in srgb, var(--g-mix) 10%, var(--c-surface))); }
+
+/* the Us card: a glass panel, avatars like little 3D spheres floating side by side */
+.us-card {
+  padding: var(--space-5) var(--space-3) var(--space-3); border-radius: 28px;
+  background: radial-gradient(70% 55% at 50% 0%, color-mix(in srgb, var(--c-primary) 24%, transparent), transparent 75%), var(--glass);
+}
+.us-card__faces .avatar { animation: float 6s ease-in-out infinite; }
+.us-card__faces .avatar + .avatar { animation-delay: -3s; }
+@keyframes float { 50% { transform: translateY(-5px); } }
+.us-card__name {
+  background: linear-gradient(110deg, var(--c-text) 40%, var(--c-primary) 85%);
+  -webkit-background-clip: text; background-clip: text; color: transparent;
+}
+.avatar {
+  background-image: radial-gradient(circle at 32% 26%, rgba(255, 255, 255, 0.7), rgba(255, 255, 255, 0) 42%);
+  box-shadow: 0 14px 26px -12px rgba(40, 10, 30, 0.55), inset 0 -6px 12px rgba(0, 0, 0, 0.12);
+}
+.avatar--a { box-shadow: 0 14px 28px -10px color-mix(in srgb, var(--c-a) 70%, transparent), inset 0 -6px 12px rgba(0, 0, 0, 0.12); }
+.avatar--b { box-shadow: 0 14px 28px -10px color-mix(in srgb, var(--c-b) 70%, transparent), inset 0 -6px 12px rgba(0, 0, 0, 0.12); }
+.us-card__faces .couple__heart { filter: drop-shadow(0 4px 10px var(--glow)); }
+
+/* round quick buttons: a glowing gradient disc for the icon */
+.quick__btn { border-radius: 18px; transition: transform 0.35s var(--ease-spring); }
+.quick__btn:active { transform: scale(0.93); background: var(--glass); }
+.quick__icon {
+  width: 38px; height: 38px; border-radius: 50%;
+  background: var(--grad); color: #fff;
+  box-shadow: 0 8px 16px -8px var(--glow), inset 0 1px 1px rgba(255, 255, 255, 0.45);
+}
+.quick__icon .icon { width: 20px; height: 20px; }
+
+.stat__num {
+  background: var(--grad);
+  -webkit-background-clip: text; background-clip: text; color: transparent;
+}
+
+/* little tiles (kisses and hugs, moods) and fields: glass that bounces when tapped */
+.buzz, .mood-picker button, .input, .choice {
+  background: var(--glass);
+  border: 1px solid var(--edge);
+  box-shadow: var(--depth);
+}
+.buzz, .mood-picker button { transition: transform 0.35s var(--ease-spring), background-color 0.2s ease; }
+.buzz:hover { background: var(--grad-soft); }
+.buzz:active, .mood-picker button:active { transform: scale(0.92); }
+.buzz__emoji { display: inline-block; transition: transform 0.4s var(--ease-spring); }
+.buzz:hover .buzz__emoji, .buzz:active .buzz__emoji { transform: scale(1.2) rotate(-8deg); }
+.input:focus { border-color: color-mix(in srgb, var(--c-primary) 55%, transparent); box-shadow: 0 0 0 4px color-mix(in srgb, var(--c-primary) 16%, transparent); outline: none; }
+
+/* game tiles and the points board: lifted glass; the icon pops and tilts in 3D when pressed */
+.action, .points__who {
+  background: var(--glass);
+  border: 1px solid var(--edge);
+  box-shadow: var(--depth);
+}
+.action { border-radius: 22px; transition: transform 0.4s var(--ease-spring), box-shadow 0.3s ease; }
+.action:active { transform: perspective(700px) rotateX(6deg) scale(0.96); box-shadow: var(--depth-hi); }
+.action__icon { display: inline-block; filter: drop-shadow(0 6px 10px rgba(0, 0, 0, 0.25)); transition: transform 0.45s var(--ease-spring); }
+.action:hover .action__icon, .action:active .action__icon { transform: translateY(-3px) scale(1.15) rotate(-6deg); }
+.points__who { border-radius: 20px; }
+.points__who strong { background: var(--grad); -webkit-background-clip: text; background-clip: text; color: transparent; }
+.points__who--top { box-shadow: 0 0 0 2px #f2b705 inset, 0 14px 30px -14px rgba(242, 183, 5, 0.7); }
+
+.prompt-card, .code-display {
+  background: radial-gradient(80% 120% at 0% 0%, color-mix(in srgb, var(--c-primary) 26%, transparent), transparent 70%), var(--grad-soft), var(--glass-strong);
+  border: 1px solid var(--edge);
+  box-shadow: var(--depth);
+}
+
+/* the heart you hold together: a glowing 3D sphere */
+.touch__heart {
+  background: radial-gradient(circle at 34% 28%, rgba(255, 255, 255, 0.55), transparent 40%), var(--grad-soft), var(--glass-strong);
+  border: 1px solid var(--edge);
+  box-shadow: 0 20px 40px -18px var(--glow), inset 0 -10px 20px rgba(0, 0, 0, 0.12);
+}
+.touch--both .touch__heart { background: radial-gradient(circle at 34% 28%, rgba(255, 255, 255, 0.55), transparent 40%), var(--grad); }
+
+/* Settings: glossy app icons */
+.row__icon {
+  background: linear-gradient(160deg, color-mix(in srgb, var(--tint) 42%, var(--c-surface)), color-mix(in srgb, var(--tint) 16%, var(--c-surface)));
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.45), 0 4px 10px -5px var(--tint);
+}
+.row { transition: background-color 0.2s ease; }
+.switch:checked { background: linear-gradient(135deg, #34c759, #2fb6a0); box-shadow: 0 4px 12px -4px rgba(52, 199, 89, 0.7); }
+.switch::after { transition: transform 0.35s var(--ease-spring); }
+
+/* ---------- buttons: gradient, glow, a light sweep when pressed ---------- */
+.btn { transition: transform 0.35s var(--ease-spring), background-color 0.2s ease, box-shadow 0.2s ease; }
+.btn:active { transform: scale(0.96); }
+.btn--primary {
+  position: relative; overflow: hidden;
+  background: var(--grad); border: 0;
+  box-shadow: 0 12px 26px -12px var(--glow), inset 0 1px 0 rgba(255, 255, 255, 0.3);
+}
+.btn--primary:hover { background: var(--grad); box-shadow: 0 16px 30px -12px var(--glow), inset 0 1px 0 rgba(255, 255, 255, 0.3); }
+.btn--primary::after {
+  content: ""; position: absolute; inset: 0; pointer-events: none;
+  background: linear-gradient(105deg, transparent 30%, rgba(255, 255, 255, 0.38) 50%, transparent 70%);
+  transform: translateX(-130%);
+}
+.btn--primary:hover::after, .btn--primary:active::after { transform: translateX(130%); transition: transform 0.75s var(--ease-out); }
+
+/* ---------- chat ---------- */
+.view--chat { background: color-mix(in srgb, var(--c-bg) 45%, transparent); }
+.msg--me .msg__bubble {
+  background: linear-gradient(170deg, color-mix(in oklch, var(--c-bubble-me) 62%, var(--c-b)) 0%, var(--c-bubble-me) 80%);
+  box-shadow: 0 8px 18px -12px var(--glow);
+}
+.msg--them .msg__bubble { box-shadow: 0 6px 16px -14px rgba(0, 0, 0, 0.6); }
+/* Tails cut with a mask instead of a patch of background colour, so they sit on any background. */
+.msg--tail .msg__bubble::after { content: none; }
+.msg--them.msg--tail .msg__bubble::before {
+  left: -7px; width: 15px; height: 17px; border-radius: 0;
+  -webkit-mask: radial-gradient(15px 17px at 0 0, transparent 97%, #000 100%);
+  mask: radial-gradient(15px 17px at 0 0, transparent 97%, #000 100%);
+}
+.msg--me.msg--tail .msg__bubble::before {
+  right: -7px; width: 15px; height: 17px; border-radius: 0;
+  -webkit-mask: radial-gradient(15px 17px at 100% 0, transparent 97%, #000 100%);
+  mask: radial-gradient(15px 17px at 100% 0, transparent 97%, #000 100%);
+}
+/* a new message springs in from its side */
+.msg--new { animation: msg-in 0.5s var(--ease-spring) both; transform-origin: bottom left; }
+.msg--me.msg--new { transform-origin: bottom right; }
+@keyframes msg-in { from { opacity: 0; transform: translateY(14px) scale(0.86); } }
+.msg__react { animation: badge-in 0.45s var(--ease-spring); }
+
+.composer, .rec, .replybar { background: transparent; }
+.composer__field {
+  background: var(--glass-strong);
+  border: 1px solid var(--edge);
+  box-shadow: var(--depth);
+  transition: box-shadow 0.25s ease, border-color 0.25s ease;
+}
+.composer__field:focus-within { border-color: color-mix(in srgb, var(--c-primary) 55%, transparent); box-shadow: 0 0 0 4px color-mix(in srgb, var(--c-primary) 16%, transparent), var(--depth); }
+.composer__send { background: var(--grad); box-shadow: 0 6px 14px -6px var(--glow); animation: badge-in 0.35s var(--ease-spring); }
+.composer__plus { transition: transform 0.4s var(--ease-spring); }
+.composer__plus--open { transform: rotate(45deg); }
+.tray { background: transparent; }
+.tray:not([hidden]) .tray__item { animation: rise 0.45s var(--ease-spring) both; }
+.tray__item:nth-child(2) { animation-delay: 25ms; } .tray__item:nth-child(3) { animation-delay: 50ms; }
+.tray__item:nth-child(4) { animation-delay: 75ms; } .tray__item:nth-child(5) { animation-delay: 100ms; }
+.tray__item:nth-child(6) { animation-delay: 125ms; } .tray__item:nth-child(7) { animation-delay: 150ms; }
+.tray__item:nth-child(8) { animation-delay: 175ms; } .tray__item:nth-child(9) { animation-delay: 200ms; }
+.tray__item:nth-child(10) { animation-delay: 225ms; }
+.tray__icon { background: var(--glass-strong); border: 1px solid var(--edge); box-shadow: var(--depth); transition: transform 0.35s var(--ease-spring); }
+.tray__icon--photo { background: var(--grad); color: #fff; }
+
+/* game and location cards: lifted glass, a gentle 3D tip when pressed */
+.gcard { border-radius: 22px; transition: transform 0.4s var(--ease-spring), box-shadow 0.3s ease; transform-style: preserve-3d; }
+.gcard:active { transform: perspective(700px) rotateX(5deg) scale(0.97); box-shadow: var(--depth-hi); }
+.gcard__cap { background: transparent; }
+.gcard__art { background: var(--grad-soft); }
+.lmap__pin { box-shadow: 0 6px 14px -4px rgba(0, 0, 0, 0.5), inset 0 1px 1px rgba(255, 255, 255, 0.5); }
+
+/* ---------- sheets, toasts, the mini player, the lock screen ---------- */
+dialog.sheet {
+  background: var(--glass-strong);
+  -webkit-backdrop-filter: var(--blur);
+  backdrop-filter: var(--blur);
+  border: 1px solid var(--edge);
+  box-shadow: 0 40px 80px -24px rgba(20, 0, 15, 0.6), inset 0 1px 0 var(--edge-soft);
+  border-radius: 26px;
+}
+dialog.sheet[open] { animation: sheet-in 0.5s var(--ease-spring); }
+dialog.sheet::backdrop { background: color-mix(in srgb, var(--c-overlay) 85%, transparent); -webkit-backdrop-filter: blur(4px); backdrop-filter: blur(4px); animation: fade-in 0.3s ease; }
+@keyframes sheet-in { from { opacity: 0; transform: translateY(40px) scale(0.94); } }
+@keyframes fade-in { from { opacity: 0; } }
+
+.toast {
+  background: color-mix(in srgb, var(--c-text) 82%, transparent);
+  -webkit-backdrop-filter: var(--blur);
+  backdrop-filter: var(--blur);
+  border-radius: 20px;
+  box-shadow: 0 20px 40px -18px rgba(0, 0, 0, 0.6);
+  animation: toast-in 0.55s var(--ease-spring);
+}
+@keyframes toast-in { from { opacity: 0; transform: translateY(-18px) scale(0.92); } }
+
+.tunebar { margin: 0 var(--space-3) var(--space-2); border-radius: 20px; -webkit-backdrop-filter: var(--blur); backdrop-filter: var(--blur); view-transition-name: tunebar; }
+.tunebar.tunebar--full { margin: 0; border: 0; border-radius: 0; background: #000; box-shadow: none; -webkit-backdrop-filter: none; backdrop-filter: none; }
+
+dialog.lock {
+  background:
+    radial-gradient(60% 40% at 20% 10%, color-mix(in srgb, var(--c-primary) 30%, transparent), transparent 70%),
+    radial-gradient(60% 40% at 90% 90%, color-mix(in srgb, var(--c-b) 28%, transparent), transparent 70%),
+    var(--base);
+}
+.lock__key { background: var(--glass); border: 1px solid var(--edge); box-shadow: var(--depth); transition: transform 0.3s var(--ease-spring); }
+.lock__key:active { transform: scale(0.9); background: var(--grad-soft); }
+.lock__key--del { border: 0; box-shadow: none; background: none; }
+.lock__dots i { transition: background-color 0.2s ease, transform 0.3s var(--ease-spring); }
+.lock__dots i.on { background: var(--grad); border-color: transparent; transform: scale(1.15); }
+
+/* the welcome screen */
+.welcome__logo { display: inline-block; animation: float 5s ease-in-out infinite; filter: drop-shadow(0 10px 20px var(--glow)); }
+.welcome__title {
+  background: linear-gradient(110deg, var(--c-text) 20%, var(--c-primary) 70%, var(--g-mix));
+  -webkit-background-clip: text; background-clip: text; color: transparent;
+}
+
+/* ---------- moving between screens ---------- */
+/* Where the browser can (most phones now), screens cross-fade and slide like a native app; elsewhere the
+   new screen rises in. The cards on a screen arrive one after another. */
+.view--enter > * { animation: rise 0.5s var(--ease-out) both; }
+.view--enter > :nth-child(2) { animation-delay: 40ms; }
+.view--enter > :nth-child(3) { animation-delay: 80ms; }
+.view--enter > :nth-child(4) { animation-delay: 120ms; }
+.view--enter > :nth-child(5) { animation-delay: 160ms; }
+.view--enter > :nth-child(n + 6) { animation-delay: 200ms; }
+@keyframes rise { from { opacity: 0; transform: translateY(14px) scale(0.985); } }
+
+::view-transition-old(root), ::view-transition-new(root) { animation-duration: 0.32s; animation-timing-function: var(--ease-out); }
+::view-transition-old(root) { animation-name: vt-out; }
+::view-transition-new(root) { animation-name: vt-in; }
+html[data-nav="back"]::view-transition-old(root) { animation-name: vt-out-back; }
+html[data-nav="back"]::view-transition-new(root) { animation-name: vt-in-back; }
+@keyframes vt-out { to { opacity: 0; transform: translateX(-24px); } }
+@keyframes vt-in { from { opacity: 0; transform: translateX(32px); } }
+@keyframes vt-out-back { to { opacity: 0; transform: translateX(24px); } }
+@keyframes vt-in-back { from { opacity: 0; transform: translateX(-32px); } }
+
+/* ---------- staying fast and kind ---------- */
+/* Slower phones: no background blur, no moving aurora. Everything still looks the same, just still. */
+html.lite body::before { animation: none; }
+html.lite .topbar--pushed, html.lite .topbar--chat, html.lite .tabbar, html.lite dialog.sheet,
+html.lite .toast, html.lite .tunebar, html.lite dialog.sheet::backdrop {
+  -webkit-backdrop-filter: none; backdrop-filter: none;
+}
+html.lite .tabbar, html.lite .topbar--pushed, html.lite .topbar--chat { background: color-mix(in srgb, var(--c-surface) 94%, transparent); }
+html.lite dialog.sheet { background: var(--c-surface); }
+html.lite .toast { background: var(--c-text); }
+
+@media (prefers-reduced-transparency: reduce) {
+  :root { --glass: var(--c-surface); --glass-strong: var(--c-surface); --glass-bar: var(--c-surface); }
+}
+@media (prefers-reduced-motion: reduce) {
+  body::before, .us-card__faces .avatar, .welcome__logo { animation: none; }
+  *, *::before, *::after { animation-duration: 0.01ms !important; animation-delay: 0s !important; transition-duration: 0.01ms !important; }
+  ::view-transition-group(*), ::view-transition-old(*), ::view-transition-new(*) { animation: none !important; }
+}

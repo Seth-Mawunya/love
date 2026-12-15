@@ -1,5 +1,8 @@
 import './wipe.js'; // must stay first: clears old nests before they're loaded
 import * as lock from './lock.js'; // straight after: the lock screen covers the app before anything shows
+
+// Slower phones (few cores or little memory) get a lighter look: no background blur, no moving aurora.
+if ((navigator.hardwareConcurrency || 8) <= 4 || (navigator.deviceMemory || 8) <= 2) document.documentElement.classList.add('lite');
 import { showGuide } from './install-guide.js';
 import * as store from './store.js';
 import * as link from './link.js';
@@ -498,14 +501,27 @@ function parseHash() {
   return { route: ROUTES.includes(route) ? route : 'chat', arg };
 }
 
+const TAB_ORDER = ['chat', 'home', 'games', 'love', 'settings'];
+const calm = matchMedia('(prefers-reduced-motion: reduce)');
+
 function render() {
   if (!store.get().pair) return;
   const view = document.getElementById('view');
   if (!view) return;
   const { route, arg } = parseHash();
+  const was = current.route;
+  const moved = !!was && (route !== was || arg !== current.arg);
+  if (!moved || calm.matches || !document.startViewTransition || document.hidden) return paint(view, route, arg, moved);
+  // A new screen: slide forward (a tab to the right, or into a game or Location) or back, like a native app.
+  const rank = (r, a) => (r === 'where' || a ? 10 : TAB_ORDER.indexOf(r));
+  document.documentElement.dataset.nav = rank(route, arg) < rank(was, current.arg) ? 'back' : 'forward';
+  document.startViewTransition(() => paint(view, route, arg, true));
+}
+
+function paint(view, route, arg, moved) {
   current.cleanup?.();
   current = { route, arg, cleanup: null };
-  view.className = 'view';
+  view.className = moved ? 'view view--enter' : 'view'; // the cards arrive one after another
   document.querySelector('.shell')?.setAttribute('data-route', route);
   view.innerHTML = '';
   view.scrollTop = 0;

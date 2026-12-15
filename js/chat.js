@@ -366,7 +366,7 @@ function dayLabel(ts) {
 
 const fmtDur = (s) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
 
-function messageHtml(m, me, { tail, status, byId }) {
+function messageHtml(m, me, { tail, status, byId, fresh = false }) {
   const mine = m.from === me;
   let body;
   let cls = '';
@@ -414,7 +414,7 @@ function messageHtml(m, me, { tail, status, byId }) {
   const quote = m.re && !m.del
     ? `<button type="button" class="msg__quote" data-goto="${esc(m.re)}"><strong>${orig ? (orig.from === me ? 'You' : esc(store.nameOf(orig.from))) : ''}</strong><span>${esc(snippet(orig))}</span></button>`
     : '';
-  return `<li class="msg ${mine ? 'msg--me' : 'msg--them'} ${cls} ${tail ? 'msg--tail' : ''} ${quote ? 'msg--reply' : ''}" data-id="${esc(m.id)}">
+  return `<li class="msg ${mine ? 'msg--me' : 'msg--them'} ${cls} ${tail ? 'msg--tail' : ''} ${quote ? 'msg--reply' : ''} ${fresh ? 'msg--new' : ''}" data-id="${esc(m.id)}">
     <div class="msg__wrap">
       ${quote}
       ${body}
@@ -516,6 +516,7 @@ export function render(view) {
   const form = view.querySelector('#chat-form');
   const recBar = view.querySelector('#rec');
   let lastSig = '';
+  let drawn = null; // ids already on screen: anything new springs in
 
   const fillMedia = () => {
     list.querySelectorAll('[data-media]').forEach((el) => {
@@ -549,6 +550,8 @@ export function render(view) {
     }
     let html = '';
     let lastMine = -1;
+    const fresh = drawn ? new Set(msgs.filter((m) => !drawn.has(m.id)).map((m) => m.id)) : new Set();
+    drawn = new Set(msgs.map((m) => m.id));
     msgs.forEach((m, i) => { if (m.from === me && m.kind !== 'buzz' && !m.del) lastMine = i; });
     const byId = new Map(all.map((m) => [m.id, m]));
     msgs.forEach((m, i) => {
@@ -562,7 +565,7 @@ export function render(view) {
         : m.st === 'queued' ? 'Sent'
         : seeRead && m.ts <= st.readTs ? `Read ${time(st.readAt)}`
         : 'Delivered';
-      html += messageHtml(m, me, { tail: !joined, status, byId });
+      html += messageHtml(m, me, { tail: !joined, status, byId, fresh: fresh.has(m.id) });
     });
     const nearBottom = list.scrollHeight - list.scrollTop - list.clientHeight < 120;
     list.innerHTML = html;

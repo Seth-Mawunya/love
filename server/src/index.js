@@ -2,6 +2,10 @@
 //   - mail: small messages (texts, buzzes, game moves…) waiting for the other phone
 //   - blob: photos and voice notes, in pieces
 //   - sub:  each phone's notification address
+// and, kept until replaced (not just 30 days), each phone's backup:
+//   - bstate:    the whole nest (chat, letters, games…) in pieces, one backup per person
+//   - bmedia:    photos and voice notes from the chat, shared by both backups
+//   - bmanifest: which backup is complete, and which photos and voice notes it uses
 // Everything in mail and blob is locked on the phone with the nest code before it gets here,
 // so this server only ever stores scrambled text it can't read.
 import { DurableObject } from 'cloudflare:workers';
@@ -19,6 +23,8 @@ const ID_RE = /^[A-Za-z0-9_-]{4,40}$/;
 const MAX_MAIL = 1_000_000; // characters in one delivery
 const MAX_PART = 1_000_000; // characters in one piece of a photo or voice note (rows hold up to 2 MB)
 const MAX_PARTS = 12;
+const MAX_BACKUP_PARTS = 60; // pieces in one backup of the nest (up to ~60 MB)
+const VER_RE = /^[a-z0-9]{6,24}$/;
 const MAX_WAITING = 3000; // waiting deliveries kept per person
 const KEEP_MS = 30 * 86400000;
 const DAY_MS = 86400000;
@@ -99,6 +105,15 @@ export class Nest extends DurableObject {
     this.sql.exec(
       'CREATE TABLE IF NOT EXISTS sub (endpoint TEXT PRIMARY KEY, role TEXT NOT NULL, p256dh TEXT NOT NULL, auth TEXT NOT NULL, ts INTEGER NOT NULL)'
     );
+    this.sql.exec(
+      'CREATE TABLE IF NOT EXISTS bstate (role TEXT NOT NULL, v TEXT NOT NULL, part INTEGER NOT NULL, data TEXT NOT NULL, PRIMARY KEY (role, v, part))'
+    );
+    this.sql.exec(
+      'CREATE TABLE IF NOT EXISTS bmedia (id TEXT NOT NULL, part INTEGER NOT NULL, n INTEGER NOT NULL, data TEXT NOT NULL, ts INTEGER NOT NULL, PRIMARY KEY (id, part))'
+    );
+    this.sql.exec(
+      'CREATE TABLE IF NOT EXISTS bmanifest (role TEXT PRIMARY KEY, v TEXT NOT NULL, n INTEGER NOT NULL, size INTEGER NOT NULL, ids TEXT NOT NULL, ts INTEGER NOT NULL)'
+    );
     // Keep-alive pings are answered without waking the object up.
     ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair('ping', 'pong'));
   }
@@ -130,6 +145,27 @@ export class Nest extends DurableObject {
         }
       }
       if (kind === 'notify' && ROLE_RE.test(a) && m === 'POST') return this.notify(a, await req.json().catch(() => null));
+      // Backups: /bstate/<role>/<part>?v=&n= (PUT a piece), /bstate/<role> (GET the whole thing),
+      // /bdone/<role> (POST: this version is complete), /binfo (GET: both backups' dates and sizes),
+      // /bmedia/<id>/<part>?n= (PUT) and /bmedia/<id> (GET), /bhave (POST ids: which photos are already kept).
+      if (kind === 'bstate' && ROLE_RE.test(a)) {
+        if (m === 'PUT') return this.putBackupPart(a, url.searchParams.get('v'), +b, await req.text());
+        if (m === 'GET') return this.getBackup(a);
+      }
+      if (kind === 'bdone' && ROLE_RE.test(a) && m === 'POST') return this.backupDone(a, await req.json().catch(() => null));
+      if (kind === 'binfo' && m === 'GET') {
+        const rows = this.sql.exec('SELECT role, size, ts FROM bmanifest').toArray();
+        return json(Object.fromEntries(rows.map((r) => [r.role, { size: r.size, ts: r.ts }])));
+      }
+      if (kind === 'bmedia' && ID_RE.test(a)) {
+        if (m === 'PUT') return this.putBackupMedia(a, +b, +url.searchParams.get('n'), await req.text());
+        if (m === 'GET') return this.getBackupMedia(a);
+      }
+      if (kind === 'bhave' && m === 'POST') {
+        const ids = ((await req.json().catch(() => null))?.ids || []).filter((x) => typeof x === 'string' && ID_RE.test(x)).slice(0, 5000);
+        const have = new Set(this.sql.exec('SELECT DISTINCT id FROM bmedia').toArray().map((r) => r.id));
+        return json({ have: ids.filter((x) => have.has(x)) });
+      }
       return fail('not found', 404);
     } catch (e) {
       return fail(String(e?.message || e), 500);
@@ -194,6 +230,53 @@ export class Nest extends DurableObject {
   getBlob(id) {
     const rows = this.sql.exec('SELECT part, n, data FROM blob WHERE id = ? ORDER BY part', id).toArray();
     if (!rows.length || rows.length !== rows[0].n) return fail('not here (yet)', 404);
+    return text(rows.map((r) => r.data).join(''));
+  }
+
+  /* ---------- backups ---------- */
+
+  putBackupPart(role, v, part, data) {
+    if (!VER_RE.test(v || '') || !(part >= 0 && part < MAX_BACKUP_PARTS)) return fail('bad piece');
+    if (!data || data.length > MAX_PART) return fail('too big', 413);
+    this.sql.exec('INSERT OR REPLACE INTO bstate (role, v, part, data) VALUES (?, ?, ?, ?)', role, v, part, data);
+    return json({ ok: true });
+  }
+
+  // All pieces are up: this becomes the backup, the old one goes, and so do photos neither backup uses.
+  backupDone(role, d) {
+    const v = String(d?.v || '');
+    const n = +d?.n;
+    if (!VER_RE.test(v) || !(n >= 1 && n <= MAX_BACKUP_PARTS)) return fail('bad backup');
+    const got = this.sql.exec('SELECT COUNT(*) AS c, COALESCE(SUM(LENGTH(data)), 0) AS size FROM bstate WHERE role = ? AND v = ? AND part < ?', role, v, n).one();
+    if (got.c !== n) return fail('pieces missing', 409);
+    const ids = (Array.isArray(d.ids) ? d.ids : []).filter((x) => typeof x === 'string' && ID_RE.test(x)).slice(0, 5000);
+    this.sql.exec(
+      'INSERT OR REPLACE INTO bmanifest (role, v, n, size, ids, ts) VALUES (?, ?, ?, ?, ?, ?)',
+      role, v, n, got.size, JSON.stringify(ids), Date.now()
+    );
+    this.sql.exec('DELETE FROM bstate WHERE role = ? AND (v != ? OR part >= ?)', role, v, n);
+    this.sql.exec('DELETE FROM bmedia WHERE id NOT IN (SELECT j.value FROM bmanifest, json_each(bmanifest.ids) AS j)');
+    return json({ ok: true, size: got.size });
+  }
+
+  getBackup(role) {
+    const man = this.sql.exec('SELECT v, n, ts FROM bmanifest WHERE role = ?', role).toArray()[0];
+    if (!man) return fail('no backup', 404);
+    const rows = this.sql.exec('SELECT data FROM bstate WHERE role = ? AND v = ? ORDER BY part', role, man.v).toArray();
+    if (rows.length !== man.n) return fail('backup incomplete', 409);
+    return text(rows.map((r) => r.data).join(''));
+  }
+
+  putBackupMedia(id, part, n, data) {
+    if (!(n >= 1 && n <= MAX_PARTS && part >= 0 && part < n)) return fail('bad piece');
+    if (!data || data.length > MAX_PART) return fail('too big', 413);
+    this.sql.exec('INSERT OR REPLACE INTO bmedia (id, part, n, data, ts) VALUES (?, ?, ?, ?, ?)', id, part, n, data, Date.now());
+    return json({ ok: true });
+  }
+
+  getBackupMedia(id) {
+    const rows = this.sql.exec('SELECT part, n, data FROM bmedia WHERE id = ? ORDER BY part', id).toArray();
+    if (!rows.length || rows.length !== rows[0].n) return fail('not here', 404);
     return text(rows.map((r) => r.data).join(''));
   }
 

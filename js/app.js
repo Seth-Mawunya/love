@@ -8,6 +8,7 @@ import * as chat from './chat.js';
 import * as where from './where.js';
 import * as games from './games/index.js';
 import * as tune from './tune.js';
+import * as backup from './backup.js';
 import * as push from './push.js';
 import * as update from './update.js';
 import * as love from './love.js';
@@ -322,6 +323,7 @@ function renderWelcome({ adding = false } = {}) {
       });
     }
     enterNest();
+    setTimeout(() => backup.offerRestore(), 1500); // a new phone: bring back the chats if there's a backup
   });
 }
 
@@ -442,6 +444,7 @@ function startApp() {
     games.init(appApi);
     together.init(appApi);
     tune.init(appApi);
+    backup.init();
     voice.init();
     link.on('_open', () => {
       store.markMet();
@@ -782,6 +785,7 @@ function nestRows() {
 }
 
 function renderSettings(view) {
+  const bk = backup.info();
   const s = store.get();
   const me = store.me();
   const them = store.them();
@@ -849,6 +853,12 @@ function renderSettings(view) {
       row({ id: 'read-receipts', icon: '✓', tint: '#34c759', label: 'Read receipts', kind: 'switch', checked: s.readReceipts }),
       row({ id: 'auto', icon: '📍', tint: '#007aff', label: 'Share my location', kind: 'switch', checked: s.autoShare }),
     ], `App lock asks for a 4-digit code when you open Sweet Nest, and when you come back after a minute away. With Photo after 3 wrong codes, the front camera takes a picture of whoever is trying and sends it to ${themName}; you see it in the chat too. Read receipts show “Read” under your last message once ${themName} has seen it; turn them off and neither of you sees them. Share my location lets ${themName} see where you are by tapping “Where are you?”, only while Sweet Nest is open on your phone; when off, your phone asks you first.`)}
+
+    ${group('Backup', [
+      row({ id: 'backup-auto', icon: '☁️', tint: '#007aff', label: 'Back up automatically', kind: 'switch', checked: bk.on }),
+      row({ id: 'backup-now', label: 'Back up now', value: bk.err === 'bigger' ? '⚠️ Restore first' : bk.err && Date.now() - bk.last > 86400000 ? '⚠️ Not backed up' : bk.last ? `Last: ${esc(new Date(bk.last).toLocaleString(undefined, { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }))}` : 'Never', kind: 'action' }),
+      row({ id: 'backup-restore', label: 'Restore from backup', kind: 'action' }),
+    ], `Your chat, photos, voice notes, letters and games are locked with your nest code on this phone, then kept on Sweet Nest’s server, so only your two phones can open them. On a new phone, join with the same code and pick the same name you had (Honey or Sugar): it offers to bring everything back. If you never backed up, ${themName}’s backup works too.`)}
 
     ${group('Sounds & look', [
       row({ id: 'sound', icon: '🔊', tint: '#ff2d55', label: 'Sounds', kind: 'switch', checked: s.sound }),
@@ -955,6 +965,45 @@ function renderSettings(view) {
       toast(on ? '🔒 App lock is on' : '🔓 App lock is off');
       render();
     }
+  });
+  $('#backup-auto').addEventListener('change', (e) => backup.setAuto(e.target.checked));
+  $('#backup-now').addEventListener('click', async (e) => {
+    const b = e.currentTarget;
+    const v = b.querySelector('.row__value');
+    b.disabled = true;
+    if (v) v.textContent = 'Backing up…';
+    try {
+      await backup.backUp();
+      toast('☁️ Backed up');
+    } catch (err) {
+      if (err instanceof backup.Bigger) {
+        // This phone holds less than the backup (a new phone?): restoring first is almost always what's wanted.
+        const pick = await ask({
+          title: 'There’s a bigger backup',
+          text: `The backup from ${backup.describe(err.backup)} has more in it than this phone. Restore it first, so nothing is lost?`,
+          actions: [
+            { label: 'Restore it', value: 'restore' },
+            { label: 'Replace it with this phone', value: 'replace', style: 'danger' },
+            { label: 'Cancel', value: null, style: 'ghost' },
+          ],
+        });
+        if (pick === 'restore') await backup.runRestore();
+        else if (pick === 'replace') await backup.backUp({ force: true }).then(() => toast('☁️ Backed up'), () => toast('Couldn’t back up right now'));
+      } else toast('Couldn’t back up right now. Check your internet and try again.', { ms: 6000 });
+    }
+    b.disabled = false;
+    render();
+  });
+  $('#backup-restore').addEventListener('click', async () => {
+    const there = await backup.whatsThere();
+    const b = there[me] || there[them];
+    if (!b) return toast('There’s no backup of this nest yet');
+    const yes = await ask({
+      title: 'Restore from backup?',
+      text: `The backup from ${backup.describe(b)}${there[me] ? '' : ` (${store.nameOf(them)}’s)`} is added to this phone: messages, photos, voice notes, letters and games. Nothing here is deleted.`,
+      actions: [{ label: 'Restore', value: true }, { label: 'Cancel', value: false, style: 'ghost' }],
+    });
+    if (yes && (await backup.runRestore())) render();
   });
   $('#lock-snap')?.addEventListener('change', async (e) => {
     const on = e.target.checked;

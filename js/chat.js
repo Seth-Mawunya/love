@@ -17,9 +17,12 @@ const BUZZ_TEXT = {
   morning: ['☀️', 'says good morning', 'You said good morning'],
   night: ['🌙', 'says good night, sweet dreams', 'You said good night'],
 };
-const KINDS = ['text', 'buzz', 'photo', 'voice', 'game'];
+const KINDS = ['text', 'buzz', 'photo', 'voice', 'game', 'loc'];
 let gameInfo = () => null; // set by the games: what a game card shows right now
 export const setGameInfo = (fn) => { gameInfo = fn; };
+// Set by where.js: the location card ({ html, sig }) and "share and ask" for the + menu.
+let locCard = { view: () => null, share: () => {} };
+export const setLocation = (l) => { locCard = l; };
 const REACT = '❤️';
 const DOUBLE_TAP_MS = 350;
 const GROUP_MS = 3 * 60000; // messages from the same person this close together sit in one group, like iMessage
@@ -36,7 +39,7 @@ const TRAY = [
   ['tune', '🎵', 'Listen together'],
   ['watch', '📺', 'Watch together'],
   ['go:#/games', '🎮', 'Games'],
-  ['go:#/where', '📍', 'Location'],
+  ['loc', '📍', 'Location'],
   ['go:#/love', '💌', 'Love notes'],
 ];
 
@@ -181,6 +184,7 @@ function snippet(m) {
   if (m.kind === 'voice') return `🎤 Voice note${m.dur ? ' · ' + fmtDur(m.dur) : ''}`;
   if (m.kind === 'buzz') return (BUZZ_TEXT[m.text] || BUZZ_TEXT.love)[0];
   if (m.kind === 'game') return `🎮 ${m.text}`;
+  if (m.kind === 'loc') return '📍 Location';
   return m.text.slice(0, 120);
 }
 
@@ -201,6 +205,11 @@ export function sendText(text, re) {
 // and it always shows the game as it is now, so the chat doesn't fill up with old moves.
 export function sendGameCard(gameId, title) {
   add(title, 'game', { g: gameId });
+}
+
+// The location card: like a game card, only the newest one shows, and it always shows where you are now.
+export function sendLocCard() {
+  add('Location', 'loc');
 }
 
 export function sendBuzz(k) {
@@ -330,7 +339,7 @@ function receive(d) {
 
   const name = store.nameOf(them);
   const latest = incoming[incoming.length - 1];
-  if (incoming.every((m) => m.kind === 'game')) return; // the game plays its own sound and note
+  if (incoming.every((m) => m.kind === 'game' || m.kind === 'loc')) return; // the game (or the map) makes its own sound and note
   const freshBuzz = incoming.find((m) => m.kind === 'buzz' && Date.now() - m.ts < 120000);
   if (freshBuzz) {
     const [emoji, words] = BUZZ_TEXT[freshBuzz.text] || BUZZ_TEXT.love;
@@ -371,6 +380,10 @@ function messageHtml(m, me, { tail, status, byId }) {
   } else if (m.kind === 'photo') {
     cls = 'msg--photo';
     body = `<button type="button" class="msg__photo" data-open="${esc(m.media)}"><img data-media="${esc(m.media)}" alt="Photo from ${esc(store.nameOf(m.from))}"></button>`;
+  } else if (m.kind === 'loc') {
+    const v = locCard.view();
+    cls = 'msg--game msg--loc';
+    body = v ? `<button type="button" class="gcard lcard" data-where>${v.html}</button>` : '<p class="msg__bubble">📍 Location</p>';
   } else if (m.kind === 'game') {
     const info = gameInfo(m.g);
     cls = 'msg--game';
@@ -523,11 +536,11 @@ export function render(view) {
     const me = store.me();
     const all = store.get().messages.slice(-300);
     const newestCard = {};
-    all.forEach((m, i) => { if (m.kind === 'game') newestCard[m.g] = i; });
-    const msgs = all.filter((m, i) => m.kind !== 'game' || newestCard[m.g] === i);
+    all.forEach((m, i) => { if (m.kind === 'game') newestCard[m.g] = i; else if (m.kind === 'loc') newestCard['@loc'] = i; });
+    const msgs = all.filter((m, i) => (m.kind !== 'game' && m.kind !== 'loc') || newestCard[m.kind === 'loc' ? '@loc' : m.g] === i);
     const st = store.get();
     const seeRead = st.readReceipts && st.readOn !== false;
-    const sig = (seeRead ? st.readTs : '') + '#' + msgs.map((m) => m.id + m.st + (m.del ? 'x' : '') + JSON.stringify(m.react || '') + (m.kind === 'game' ? JSON.stringify(gameInfo(m.g)) : '')).join('|');
+    const sig = (seeRead ? st.readTs : '') + '#' + msgs.map((m) => m.id + m.st + (m.del ? 'x' : '') + JSON.stringify(m.react || '') + (m.kind === 'game' ? JSON.stringify(gameInfo(m.g)) : m.kind === 'loc' ? locCard.view()?.sig : '')).join('|');
     if (sig === lastSig) return;
     lastSig = sig;
     if (!msgs.length) {
@@ -544,7 +557,7 @@ export function render(view) {
       if (!prev || dayLabel(prev.ts) !== dayLabel(m.ts) || m.ts - prev.ts > STAMP_MS) {
         html += `<li class="chat__day"><strong>${dayLabel(m.ts)}</strong> ${time(m.ts)}</li>`;
       }
-      const joined = next && next.from === m.from && next.kind !== 'buzz' && next.kind !== 'game' && m.kind !== 'game' && next.ts - m.ts < GROUP_MS && dayLabel(next.ts) === dayLabel(m.ts);
+      const joined = next && next.from === m.from && next.kind !== 'buzz' && next.kind !== 'game' && m.kind !== 'game' && next.kind !== 'loc' && m.kind !== 'loc' && next.ts - m.ts < GROUP_MS && dayLabel(next.ts) === dayLabel(m.ts);
       const status = i !== lastMine ? ''
         : m.st === 'queued' ? 'Sent'
         : seeRead && m.ts <= st.readTs ? `Read ${time(st.readAt)}`
@@ -591,6 +604,11 @@ export function render(view) {
       target.classList.add('msg--flash');
       return;
     }
+    if (e.target.closest('[data-where]')) {
+      sfx.play('tap');
+      api.go('#/where');
+      return;
+    }
     const card = e.target.closest('[data-game]');
     if (card) {
       sfx.play('tap');
@@ -632,7 +650,7 @@ export function render(view) {
   let menuOpen = false;
   const openMenu = async (id) => {
     const m = store.get().messages.find((x) => x.id === id);
-    if (!m || m.del || m.kind === 'game' || menuOpen) return;
+    if (!m || m.del || m.kind === 'game' || m.kind === 'loc' || menuOpen) return;
     menuOpen = true;
     const mine = m.from === store.me();
     const loved = !!m.react?.[store.me()];
@@ -666,7 +684,7 @@ export function render(view) {
   list.addEventListener('pointerdown', (e) => {
     suppressClick = false;
     const li = e.target.closest('li.msg[data-id]');
-    if (!li || e.button > 0 || li.classList.contains('msg--gone') || e.target.closest('audio, [data-game], [data-goto]')) return;
+    if (!li || e.button > 0 || li.classList.contains('msg--gone') || e.target.closest('audio, [data-game], [data-where], [data-goto]')) return;
     press = { li, id: li.dataset.id, x: e.clientX, y: e.clientY, dx: 0, swiping: false, long: false, touch: e.pointerType !== 'mouse' };
     press.timer = setTimeout(() => {
       if (!press || press.swiping) return;
@@ -752,6 +770,7 @@ export function render(view) {
     else if (kind === 'go') api.go(arg);
     else if (kind === 'tune') tune.open();
     else if (kind === 'watch') tune.open({ watch: true });
+    else if (kind === 'loc') locCard.share();
   });
   view.querySelector('#photo').addEventListener('click', () => setTimeout(() => showTray(false), 300));
 

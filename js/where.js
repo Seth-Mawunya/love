@@ -4,6 +4,8 @@ import * as store from './store.js';
 import * as link from './link.js';
 import { esc, toast, ask, ago } from './ui.js';
 import * as push from './push.js';
+import * as chat from './chat.js';
+import { SERVER } from './server.js';
 
 let api;
 let map = null;
@@ -17,6 +19,7 @@ const ASK_KEEP_MS = 15 * 60000;
 
 export function init(appApi) {
   api = appApi;
+  chat.setLocation({ view: cardView, share: shareAndAsk });
   // If I asked while they were away, ask again as soon as they open the app.
   link.on('_open', () => {
     if (Date.now() - store.get().pendingAsk < ASK_KEEP_MS) {
@@ -53,6 +56,7 @@ async function shareMine({ silent = false } = {}) {
     const loc = await getPosition();
     store.update((s) => { s.locs[store.me()] = loc; });
     link.send({ t: 'loc', ...loc });
+    chat.sendLocCard(); // the card in the chat: where you both are, which way, how far, how long by car
     if (!silent) toast(`📍 Sent your location to ${store.nameOf(store.them())}`);
     refreshMap();
   } catch (e) {
@@ -143,7 +147,132 @@ function distanceKm(a, b) {
   return 2 * R * Math.asin(Math.sqrt(h));
 }
 
-const fmtDist = (km) => (km < 1 ? `${Math.round(km * 1000)} m` : km < 20 ? `${km.toFixed(1)} km` : `${Math.round(km)} km`);
+// Compass direction from me to them, in degrees (0 = north, 90 = east).
+function bearing(a, b) {
+  const toRad = (x) => (x * Math.PI) / 180;
+  const y = Math.sin(toRad(b.lng - a.lng)) * Math.cos(toRad(b.lat));
+  const x = Math.cos(toRad(a.lat)) * Math.sin(toRad(b.lat)) - Math.sin(toRad(a.lat)) * Math.cos(toRad(b.lat)) * Math.cos(toRad(b.lng - a.lng));
+  return ((Math.atan2(y, x) * 180) / Math.PI + 360) % 360;
+}
+const DIRS = ['north', 'northeast', 'east', 'southeast', 'south', 'southwest', 'west', 'northwest'];
+const dirName = (deg) => DIRS[Math.round(deg / 45) % 8];
+
+// How long by car, from the route planner (through Sweet Nest's server). Kept for each pair of spots.
+const routes = new Map();
+function drive(a, b) {
+  const k = [a.lat, a.lng, b.lat, b.lng].map((x) => x.toFixed(3)).join(',');
+  if (routes.has(k)) return routes.get(k);
+  routes.set(k, { pending: true });
+  fetch(`${SERVER}/route?from=${a.lat.toFixed(3)},${a.lng.toFixed(3)}&to=${b.lat.toFixed(3)},${b.lng.toFixed(3)}`)
+    .then((r) => (r.ok ? r.json() : Promise.reject(new Error('busy'))))
+    .then((d) => {
+      // A road route shorter than the straight line means the planner snapped somewhere else: no route.
+      const ok = d.min != null && d.km >= distanceKm(a, b) * 0.9;
+      routes.set(k, ok ? { min: d.min, km: d.km } : { none: true });
+    })
+    .catch(() => routes.delete(k)) // try again next time the card is drawn
+    .finally(() => { store.update(() => {}); updateInfo(); });
+  return routes.get(k);
+}
+export const fmtDrive = (min) => (min < 60 ? `${min} min` : `${Math.floor(min / 60)} h${min % 60 ? ` ${min % 60} min` : ''}`);
+
+// Everything the chat's location card shows, from this phone's side.
+export function cardInfo() {
+  const { locs } = store.get();
+  const mine = locs[store.me()];
+  const theirs = locs[store.them()];
+  const out = { mine, theirs };
+  if (mine && theirs) {
+    out.km = distanceKm(mine, theirs);
+    out.deg = bearing(mine, theirs);
+    out.dir = dirName(out.deg);
+    out.drive = out.km < 0.15 ? null : drive(mine, theirs);
+  }
+  return out;
+}
+
+// A little map for the card, made of OpenStreetMap tiles, with both of you on it.
+const TILE = 256;
+const px = (lat, lng, z) => {
+  const n = TILE * 2 ** z;
+  const s = Math.sin((Math.max(-85, Math.min(85, lat)) * Math.PI) / 180);
+  return { x: ((lng + 180) / 360) * n, y: (0.5 - Math.log((1 + s) / (1 - s)) / (4 * Math.PI)) * n };
+};
+export function miniMap(points, w = 230, h = 130) {
+  if (!points.length) return '';
+  let z = 15;
+  if (points.length > 1) {
+    for (z = 16; z > 1; z--) {
+      const [p, q] = points.map((pt) => px(pt.lat, pt.lng, z));
+      if (Math.abs(p.x - q.x) < w - 60 && Math.abs(p.y - q.y) < h - 50) break;
+    }
+  }
+  const ps = points.map((pt) => px(pt.lat, pt.lng, z));
+  const cx = ps.reduce((t, p) => t + p.x, 0) / ps.length;
+  const cy = ps.reduce((t, p) => t + p.y, 0) / ps.length;
+  const left = cx - w / 2;
+  const top = cy - h / 2;
+  const max = 2 ** z;
+  let tiles = '';
+  for (let tx = Math.floor(left / TILE); tx <= Math.floor((left + w) / TILE); tx++) {
+    for (let ty = Math.floor(top / TILE); ty <= Math.floor((top + h) / TILE); ty++) {
+      if (ty < 0 || ty >= max) continue;
+      const wx = ((tx % max) + max) % max;
+      tiles += `<img class="lmap__tile" alt="" loading="lazy" src="https://tile.openstreetmap.org/${z}/${wx}/${ty}.png" style="left:${Math.round(tx * TILE - left)}px;top:${Math.round(ty * TILE - top)}px">`;
+    }
+  }
+  const at = ps.map((p) => ({ x: Math.round(p.x - left), y: Math.round(p.y - top) }));
+  const line = at.length > 1 ? `<svg class="lmap__line" viewBox="0 0 ${w} ${h}" aria-hidden="true"><line x1="${at[0].x}" y1="${at[0].y}" x2="${at[1].x}" y2="${at[1].y}"/></svg>` : '';
+  const pins = points.map((pt, i) => `<span class="lmap__pin pin--${pt.role}" style="left:${at[i].x}px;top:${at[i].y}px"><span>${esc(store.emojiOf(pt.role))}</span></span>`).join('');
+  return `<span class="lmap" style="width:${w}px;height:${h}px">${tiles}${line}${pins}</span>`;
+}
+
+// The location card in the chat, drawn from this phone's side (like a game card, the newest one always
+// shows where you both are now).
+const ARROW = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.5 19 20l-7-3.6L5 20z"/></svg>';
+function cardView() {
+  const i = cardInfo();
+  const me = store.me();
+  const them = store.them();
+  const name = esc(store.nameOf(them));
+  const pts = [];
+  if (i.mine) pts.push({ ...i.mine, role: me });
+  if (i.theirs) pts.push({ ...i.theirs, role: them });
+  let lines = '';
+  if (i.mine && i.theirs) {
+    if (i.km < 0.05) lines = '<span class="gcard__status">💞 You’re together</span>';
+    else {
+      const d = i.drive;
+      const car = i.km < 0.15 ? '🚶 Just a short walk'
+        : d?.min != null ? `🚗 ${fmtDrive(d.min)} by car · ${d.km < 20 ? d.km : Math.round(d.km)} km`
+        : d?.pending ? '🚗 Working out the drive…'
+        : d?.none ? '🚗 No road between you'
+        : '🚗 Drive time not available right now';
+      lines = `<span class="lcard__dir"><span class="lcard__arrow" style="--deg:${Math.round(i.deg)}deg">${ARROW}</span><span>${name} is <b>${fmtDist(i.km)}</b> ${i.dir} of you</span></span>
+        <span class="gcard__status">${car}</span>`;
+    }
+  } else if (i.mine) lines = `<span class="gcard__status">Waiting for ${name}’s location…</span>`;
+  else if (i.theirs) lines = '<span class="gcard__status">Share yours to see how far apart you are</span>';
+  const newest = [i.mine, i.theirs].filter(Boolean).sort((a, b) => b.ts - a.ts)[0];
+  return {
+    sig: JSON.stringify([i.mine?.ts, i.theirs?.ts, i.drive, store.emojiOf('a'), store.emojiOf('b')]),
+    html: `<span class="gcard__art lcard__art">${miniMap(pts)}</span>
+      <span class="gcard__cap">
+        <strong>📍 Where we are</strong>
+        ${lines}
+        <small>${newest ? `Updated ${ago(newest.ts)} · ` : ''}Tap to open the map</small>
+      </span>`,
+  };
+}
+
+// From the chat's + menu: send where I am and ask where they are, all in one card.
+export function shareAndAsk() {
+  shareMine();
+  if (store.get().locs[store.them()] && Date.now() - store.get().locs[store.them()].ts < 60000) return;
+  requestTheirs();
+}
+
+export const fmtDist = (km) => (km < 1 ? `${Math.round(km * 1000)} m` : km < 20 ? `${km.toFixed(1)} km` : `${Math.round(km)} km`);
 
 function updateInfo() {
   if (!infoEl) return;
@@ -157,7 +286,11 @@ function updateInfo() {
   else if (theirs) {
     html = `<strong>${name}</strong> was here ${ago(theirs.ts)}`;
     if (theirs.acc) html += ` (±${theirs.acc} m)`;
-    if (mine) html += ` · <strong>${fmtDist(distanceKm(mine, theirs))}</strong> from you`;
+    if (mine) {
+      const info = cardInfo();
+      html += ` · <strong>${fmtDist(info.km)}</strong> ${info.dir} of you`;
+      if (info.drive?.min != null) html += ` · 🚗 ${fmtDrive(info.drive.min)}`;
+    }
     html += ` · <a href="https://www.google.com/maps/search/?api=1&query=${theirs.lat},${theirs.lng}" target="_blank" rel="noopener">Open in Maps</a>`;
   } else html = `Tap the button to ask ${name} where they are.`;
   infoEl.innerHTML = html;

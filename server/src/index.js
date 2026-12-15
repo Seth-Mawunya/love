@@ -76,12 +76,41 @@ async function songSearch(req) {
   return res;
 }
 
+// Drive time for the location card: OpenStreetMap's free route planner (OSRM), boiled down to minutes and
+// kilometres. Points are rounded to about 100 m (so nobody's exact spot is kept), and the answer is cached
+// for an hour.
+async function driveTime(req) {
+  const u = new URL(req.url);
+  const pt = (k) => (u.searchParams.get(k) || '').split(',').map(Number);
+  const [a1, a2] = pt('from');
+  const [b1, b2] = pt('to');
+  const ok = (lat, lng) => Number.isFinite(lat) && Number.isFinite(lng) && Math.abs(lat) <= 90 && Math.abs(lng) <= 180;
+  if (!ok(a1, a2) || !ok(b1, b2)) return fail('bad points');
+  const r3 = (x) => x.toFixed(3);
+  const key = new Request(`https://cache.sweetnest/route/${r3(a1)},${r3(a2)};${r3(b1)},${r3(b2)}`);
+  const cache = caches.default;
+  const hit = await cache.match(key);
+  if (hit) return new Response(hit.body, { headers: { ...CORS, 'Content-Type': 'application/json' } });
+  const res = await fetch(`https://router.project-osrm.org/route/v1/driving/${r3(a2)},${r3(a1)};${r3(b2)},${r3(b1)}?overview=false`, {
+    headers: { 'User-Agent': 'SweetNest/1.0 (https://seth-mawunya.github.io/love/)' },
+  });
+  if (!res.ok && res.status !== 400) return fail('route planner busy', 502);
+  const d = await res.json().catch(() => null);
+  const route = d?.code === 'Ok' ? d.routes?.[0] : null;
+  const out = json(route ? { min: Math.round(route.duration / 60), km: Math.round(route.distance / 100) / 10 } : { none: true });
+  const keep = out.clone();
+  keep.headers.set('Cache-Control', 'public, max-age=3600');
+  await cache.put(key, keep);
+  return out;
+}
+
 export default {
   async fetch(req, env) {
     if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: CORS });
     const parts = new URL(req.url).pathname.split('/').filter(Boolean);
     if (!parts.length) return json({ ok: true, app: 'sweetnest-box' });
     if (parts[0] === 'yt' && req.method === 'GET') return songSearch(req);
+    if (parts[0] === 'route' && req.method === 'GET') return driveTime(req);
     if (parts[0] !== 'n' || !NEST_RE.test(parts[1] || '')) return fail('not found', 404);
     try {
       return await env.NEST.get(env.NEST.idFromName(parts[1])).fetch(req);

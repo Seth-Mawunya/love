@@ -32,9 +32,10 @@ button, input, select, textarea { font: inherit; color: inherit; }
   display: grid;
   grid-template-rows: auto auto 1fr auto auto; /* top bar, music and video (under the header, like YouTube), screen, call bar (only during a call), tabs */
   grid-template-columns: minmax(0, 1fr); /* long song titles never widen the screen */
-  height: 100dvh;
+  height: var(--app-h, 100dvh); /* --app-h: the space above the keyboard while typing */
   max-width: var(--content-max);
   margin: 0 auto;
+  position: relative; /* the floating video sits inside the app */
 }
 
 /* Each part has its own row, so a hidden player or call bar never moves the screen into the wrong row. */
@@ -159,6 +160,66 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .tabbar__icon .icon { width: 26px; height: 26px; }
 /* while typing a message, give the keyboard the room (iMessage has no tabs in a chat) */
 @media (max-height: 560px) { .shell[data-route="chat"]:has(#msg:focus) .tabbar { display: none; } }
+html.kb .tabbar { display: none; }
+
+/* Watch and chat. The video floats as a small window over the app when you choose (⧉), and on its own
+   while you type in the chat (the header steps aside), so the messages and the typing box keep the
+   screen. Drag it to any corner; tap it to make it big again. */
+.shell { --float-top: calc(env(safe-area-inset-top) + 96px); --float-bottom: calc(env(safe-area-inset-bottom) + 150px); }
+html.kb .shell[data-route="chat"] { --float-top: calc(env(safe-area-inset-top) + 8px); --float-bottom: 72px; }
+html.kb .shell[data-route="chat"]:has(.tunebar--watch:not(.tunebar--tap):not(.tunebar--full)) .topbar { display: none; }
+.shell > .tunebar--float,
+html.kb .shell[data-route="chat"] > .tunebar--watch:not(.tunebar--tap):not(.tunebar--full) {
+  position: absolute; z-index: 30;
+  top: var(--float-top); right: 10px; bottom: auto; left: auto;
+  width: min(46%, 220px);
+  margin: 0; padding: 0; border: 0; border-radius: 14px; overflow: hidden;
+  box-shadow: 0 14px 34px -10px rgba(0, 0, 0, 0.6);
+  touch-action: none; cursor: grab;
+}
+.shell > .tunebar--float[data-corner$="l"],
+html.kb .shell[data-route="chat"] > .tunebar--watch:not(.tunebar--tap):not(.tunebar--full)[data-corner$="l"] { left: 10px; right: auto; }
+.shell > .tunebar--float[data-corner^="b"],
+html.kb .shell[data-route="chat"] > .tunebar--watch:not(.tunebar--tap):not(.tunebar--full)[data-corner^="b"] { top: auto; bottom: var(--float-bottom); }
+.shell > .tunebar--drag { cursor: grabbing; transition: none; }
+:is(.shell > .tunebar--float, html.kb .shell[data-route="chat"] > .tunebar--watch:not(.tunebar--tap):not(.tunebar--full)) :is(.tunebar__text, .tunebar__btns) { display: none; }
+:is(.shell > .tunebar--float, html.kb .shell[data-route="chat"] > .tunebar--watch:not(.tunebar--tap):not(.tunebar--full)) .tunebar__video { border-radius: 0; }
+
+/* Chat over the full-screen video: messages show on top for a few seconds; reply without leaving. */
+.tunechat { display: none; }
+.tunebar--full .tunechat {
+  display: flex; flex-direction: column; gap: 8px;
+  position: absolute; left: 12px; right: 12px; z-index: 2;
+  bottom: calc(env(safe-area-inset-bottom) + 64px);
+  pointer-events: none;
+}
+.tunechat__list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; align-items: flex-start; gap: 6px; }
+.tunechat__msg {
+  max-width: 80%; padding: 6px 12px; border-radius: 16px;
+  background: rgba(0, 0, 0, 0.55); color: #fff; font-size: var(--fs-s); overflow-wrap: anywhere;
+  -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px);
+  animation: tunechat-in 0.35s cubic-bezier(0.34, 1.56, 0.64, 1);
+  transition: opacity 0.5s ease, transform 0.5s ease;
+}
+.tunechat__msg b { margin-right: 4px; color: #ffd0e0; }
+.tunechat__msg--me { align-self: flex-end; background: color-mix(in srgb, var(--c-primary) 72%, transparent); }
+.tunechat__msg--me b { color: #fff; }
+.tunechat__msg--out { opacity: 0; transform: translateY(-8px); }
+@keyframes tunechat-in { from { opacity: 0; transform: translateY(10px) scale(0.95); } }
+.tunechat__form { pointer-events: auto; display: flex; gap: 8px; }
+.tunechat__input {
+  flex: 1; min-width: 0; height: 42px; padding: 0 16px;
+  border-radius: 21px; border: 1px solid rgba(255, 255, 255, 0.25);
+  background: rgba(255, 255, 255, 0.14); color: #fff; font: inherit; font-size: 16px; /* 16px: iPhone doesn't zoom in */
+  -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px);
+}
+.tunechat__input::placeholder { color: rgba(255, 255, 255, 0.6); }
+.tunechat__input:focus { outline: none; border-color: rgba(255, 255, 255, 0.55); }
+.tunechat__send { width: 42px; height: 42px; flex: none; border: 0; border-radius: 50%; background: var(--c-primary); color: #fff; font-size: 1.15rem; font-weight: 800; }
+.tunechat__send:active { transform: scale(0.92); }
+html.kb .tunebar--full :is(.tunebar__text, .tunebar__btns) { display: none; }
+html.kb .tunebar--full .tunechat { bottom: 10px; }
+.tunebar--full { height: var(--app-h, auto); }
 .badge {
   position: absolute;
   top: 2px;
@@ -1466,7 +1527,7 @@ dialog.sheet--tall .sheet__body { min-height: 55vh; }
 .tunebar--full .tunebar__text, .tunebar--full .tunebar__btn { color: #fff; }
 .tunebar--full .tunebar__text small { color: rgba(255, 255, 255, 0.7); }
 @media (orientation: landscape) {
-  .tunebar--full .tunebar__video { width: auto; height: calc(100dvh - 72px); margin: 0 auto; }
+  .tunebar--full .tunebar__video { width: auto; height: calc(var(--app-h, 100dvh) - 72px); margin: 0 auto; }
 }
 
 /* App lock: the number pad, like a phone's own lock screen */

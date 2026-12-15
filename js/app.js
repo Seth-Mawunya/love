@@ -1,6 +1,21 @@
 import './wipe.js'; // must stay first: clears old nests before they're loaded
 import * as lock from './lock.js'; // straight after: the lock screen covers the app before anything shows
 
+// Keyboard: fit the app into the part of the screen the keyboard leaves free, so the typing box,
+// the newest messages and the video all stay in view (iPhone and newer Android otherwise slide the page up).
+if (window.visualViewport) {
+  const vv = window.visualViewport;
+  const root = document.documentElement;
+  const fit = () => {
+    const kb = vv.scale < 1.05 && innerHeight - vv.height > 120;
+    root.classList.toggle('kb', kb);
+    root.style.setProperty('--app-h', kb ? `${Math.round(vv.height)}px` : '');
+    if (kb && (scrollY || vv.offsetTop)) scrollTo(0, 0);
+  };
+  vv.addEventListener('resize', fit);
+  vv.addEventListener('scroll', fit);
+}
+
 // Slower phones (few cores or little memory) get a lighter look: no background blur, no moving aurora.
 if ((navigator.hardwareConcurrency || 8) <= 4 || (navigator.deviceMemory || 8) <= 2) document.documentElement.classList.add('lite');
 import { showGuide } from './install-guide.js';

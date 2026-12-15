@@ -10,6 +10,7 @@ import * as store from './store.js';
 import * as link from './link.js';
 import * as push from './push.js';
 import { esc, toast } from './ui.js';
+import * as chat from './chat.js'; // chat over the full-screen video
 
 const SEARCH = 'https://sweetnest-box.eth--ata--ub--ridge.workers.dev/yt?q=';
 const DRIFT_S = 0.8; // how far apart (seconds) before we nudge the player
@@ -23,6 +24,9 @@ let needTap = false;
 let ended = false;
 let partnerIn = false;
 let watchMine = null; // null: follow what you both chose; true/false: this phone made the video big or small
+let floatMine = false; // this phone floats the video as a small window over the app
+let corner = 'tr'; // where the floating video sits: tl, tr, bl, br
+let seen = null; // chat messages already known, so only new ones show over the full-screen video
 let full = false; // this phone shows the video full screen
 // Waiting for each other: when YouTube shows an ad (or the internet is slow) on one phone, the video
 // stands still there. That phone pauses the other one at the same spot, and when its video moves
@@ -52,6 +56,15 @@ const watching = () => joined && !needTap && (watchMine ?? !!cur?.watch);
 
 export function init(appApi) {
   api = appApi;
+  // Chat over the full-screen video: new messages (yours and theirs) show on top of it for a few seconds.
+  seen = new Set(store.get().messages.map((m) => m.id));
+  store.subscribe(() => {
+    for (const m of store.get().messages) {
+      if (seen.has(m.id)) continue;
+      seen.add(m.id);
+      if (m.kind === 'text' && full && cur) showOverlay(m);
+    }
+  });
   link.on('tune', (d) => onRemote(d.s));
   link.on('tune-in', (d) => { partnerIn = !!d.on; paint(); });
   link.on('tune-q', (d) => mergeQueue(d.items, true));
@@ -347,6 +360,65 @@ function toggleFull() {
   paint();
 }
 
+function showOverlay(m) {
+  const list = document.querySelector('#tunebar .tunechat__list');
+  if (!list) return;
+  const li = document.createElement('li');
+  li.className = `tunechat__msg${m.from === store.me() ? ' tunechat__msg--me' : ''}`;
+  li.innerHTML = `<b>${esc(store.nameOf(m.from))}</b> ${esc(m.text)}`;
+  list.appendChild(li);
+  while (list.children.length > 4) list.firstElementChild.remove();
+  setTimeout(() => li.classList.add('tunechat__msg--out'), 8000);
+  setTimeout(() => li.remove(), 8600);
+}
+
+// The floating video: drag it to any corner and it snaps there; a tap makes it big again.
+function onFloatDown(e) {
+  const bar = e.currentTarget;
+  if (getComputedStyle(bar).position !== 'absolute' || e.button > 0) return;
+  e.preventDefault(); // keep the keyboard open while you move it
+  const x0 = e.clientX;
+  const y0 = e.clientY;
+  let moved = false;
+  bar.setPointerCapture?.(e.pointerId);
+  bar.classList.add('tunebar--drag');
+  const move = (ev) => {
+    const dx = ev.clientX - x0;
+    const dy = ev.clientY - y0;
+    if (Math.abs(dx) + Math.abs(dy) > 8) moved = true;
+    bar.style.translate = `${dx}px ${dy}px`;
+  };
+  const up = () => {
+    bar.removeEventListener('pointermove', move);
+    bar.removeEventListener('pointerup', up);
+    bar.removeEventListener('pointercancel', up);
+    bar.classList.remove('tunebar--drag');
+    if (!moved) {
+      bar.style.translate = '';
+      if (floatMine) { floatMine = false; paint(); }
+      else document.activeElement?.blur(); // floating because of the keyboard: close it to see the video big
+      return;
+    }
+    const before = bar.getBoundingClientRect();
+    const box = bar.parentElement.getBoundingClientRect();
+    const cx = before.left + before.width / 2 - box.left;
+    const cy = before.top + before.height / 2 - box.top;
+    corner = (cy < box.height / 2 ? 't' : 'b') + (cx < box.width / 2 ? 'l' : 'r');
+    bar.dataset.corner = corner;
+    bar.style.translate = '';
+    const after = bar.getBoundingClientRect();
+    bar.style.translate = `${before.left - after.left}px ${before.top - after.top}px`;
+    requestAnimationFrame(() => requestAnimationFrame(() => {
+      bar.style.transition = 'translate 0.4s cubic-bezier(0.34, 1.56, 0.64, 1)';
+      bar.style.translate = '0px 0px';
+      setTimeout(() => { bar.style.transition = ''; bar.style.translate = ''; }, 450);
+    }));
+  };
+  bar.addEventListener('pointermove', move);
+  bar.addEventListener('pointerup', up);
+  bar.addEventListener('pointercancel', up);
+}
+
 /* ---------------- the player ---------------- */
 
 function loadApi() {
@@ -510,6 +582,7 @@ function stopLocal() {
   clearInterval(stallTimer);
   watchMine = null;
   full = false;
+  floatMine = false;
   joined = false;
   needTap = false;
   ended = false;
@@ -534,6 +607,8 @@ export function paint() {
   bar.classList.toggle('tunebar--tap', needTap);
   bar.classList.toggle('tunebar--watch', !!cur && watching());
   bar.classList.toggle('tunebar--full', !!cur && watching() && full);
+  bar.classList.toggle('tunebar--float', !!cur && watching() && !full && floatMine);
+  bar.dataset.corner = corner;
   document.body.classList.toggle('watching-full', !!cur && watching() && full);
   if (!cur) return;
   // The video slot is built once and kept: moving or rebuilding it would restart the song.
@@ -541,7 +616,23 @@ export function paint() {
     bar.innerHTML = `
       <div class="tunebar__video"><div id="tune-yt"></div><img class="tunebar__art" alt=""></div>
       <button type="button" class="tunebar__text" data-tune="pick"><strong></strong><small></small></button>
-      <div class="tunebar__btns"></div>`;
+      <div class="tunebar__btns"></div>
+      <div class="tunechat">
+        <ol class="tunechat__list" aria-live="polite"></ol>
+        <form class="tunechat__form">
+          <input class="tunechat__input" maxlength="2000" autocomplete="off" enterkeyhint="send" aria-label="Message">
+          <button type="submit" class="tunechat__send" aria-label="Send">↑</button>
+        </form>
+      </div>`;
+    bar.addEventListener('pointerdown', onFloatDown);
+    bar.querySelector('.tunechat__form').addEventListener('submit', (e) => {
+      e.preventDefault();
+      const input = bar.querySelector('.tunechat__input');
+      const text = input.value.trim();
+      if (!text) return;
+      chat.sendText(text);
+      input.value = '';
+    });
     bar.addEventListener('click', (e) => {
       const b = e.target.closest('[data-tune]');
       if (!b) return;
@@ -552,10 +643,12 @@ export function paint() {
       else if (act === 'next') playNext();
       else if (act === 'watch') toggleWatch();
       else if (act === 'full') toggleFull();
+      else if (act === 'float') { floatMine = true; full = false; paint(); }
       else if (act === 'stop') stopBoth();
       else if (act === 'dismiss') stopLocal();
     });
   }
+  bar.querySelector('.tunechat__input').placeholder = `Message ${name()}`;
   const art = bar.querySelector('.tunebar__art');
   art.hidden = joined;
   if (!joined) art.src = thumb(cur.id);
@@ -584,7 +677,8 @@ export function paint() {
     ? `<button type="button" class="tunebar__btn" data-tune="toggle" aria-label="${ended ? 'Play again' : cur.playing ? 'Pause for both' : 'Play for both'}">${playIcon}</button>
        ${queue().length ? '<button type="button" class="tunebar__btn" data-tune="next" aria-label="Next in Up next">⏭</button>' : ''}
        ${watching()
-         ? `<button type="button" class="tunebar__btn" data-tune="full" aria-label="${full ? 'Exit full screen' : 'Full screen'}">${full ? '⤡' : '⛶'}</button>
+         ? `${full ? '' : '<button type="button" class="tunebar__btn" data-tune="float" aria-label="Float the video so you can chat">⧉</button>'}
+            <button type="button" class="tunebar__btn" data-tune="full" aria-label="${full ? 'Exit full screen' : 'Full screen'}">${full ? '⤡' : '⛶'}</button>
             <button type="button" class="tunebar__btn" data-tune="watch" aria-label="Make the video small">▾</button>`
          : '<button type="button" class="tunebar__btn" data-tune="watch" aria-label="Watch the video together">📺</button>'}
        <button type="button" class="tunebar__btn tunebar__btn--x" data-tune="stop" aria-label="Stop for both">✕</button>`

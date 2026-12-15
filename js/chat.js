@@ -516,6 +516,14 @@ export function render(view) {
   const form = view.querySelector('#chat-form');
   const recBar = view.querySelector('#rec');
   let lastSig = '';
+  // When the keyboard (or the video) makes the list shorter, keep the newest message in view.
+  const msgList = view.querySelector('#msgs');
+  let lastH = msgList.clientHeight;
+  const keepEnd = new ResizeObserver(() => {
+    if (msgList.scrollHeight - msgList.scrollTop - lastH < 120) msgList.scrollTop = msgList.scrollHeight; // it was at the end
+    lastH = msgList.clientHeight;
+  });
+  keepEnd.observe(msgList);
   let drawn = null; // ids already on screen: anything new springs in
 
   const fillMedia = () => {
@@ -845,6 +853,7 @@ export function render(view) {
 
   return () => {
     unsub();
+    keepEnd.disconnect();
     document.removeEventListener('visibilitychange', onVis);
     window.removeEventListener('sweetnest-unlock', onVis);
     onTyping = null;

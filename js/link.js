@@ -7,6 +7,8 @@
 // - Heartbeats every few seconds. A connection that goes quiet, or whose network path fails, is dropped
 //   and redialled within seconds.
 // - Coming back to the app checks the connection is really alive before trusting it.
+// - iPhone silently kills the app's line to the introduction server while it's in the background, and the
+//   app can't tell. So after a long time away, or when calls go unanswered by the server, we start a fresh line.
 // - Closing the app says goodbye, so the other phone knows at once.
 // - When the other phone is away, redials slow down (2s → 15s) to save battery and data.
 import * as store from './store.js';
@@ -19,7 +21,9 @@ const DEAD_AFTER_MS = 9000;
 const PROBE_MS = 3000;
 const CONNECT_TIMEOUT_MS = 8000;
 const BACKOFF_MAX_MS = 15000;
-const TAKEN_GRACE_MS = 20000;
+const TAKEN_GRACE_MS = 75000; // the server forgets a dead line after about a minute
+const FRESH_AFTER_HIDDEN_MS = 45000; // away this long: start a fresh line to the server when coming back
+const REBUILD_GAP_MS = 30000;
 const ICE_SERVERS = [
   { urls: ['stun:stun.l.google.com:19302', 'stun:stun1.l.google.com:19302'] },
   { urls: 'stun:stun.cloudflare.com:3478' },
@@ -44,6 +48,10 @@ let nextDialAt = 0;
 let timer = null;
 let status = 'connecting'; // connecting | online | offline | taken | nonet | broken
 let probing = false;
+let hiddenAt = 0;
+let wokeAt = 0;
+let dialTimeouts = 0; // dials the server never answered: its line is probably dead
+let lastRebuild = 0;
 let lastProbeAt = 0;
 const PROBE_EVERY_MS = 15000;
 
@@ -149,7 +157,8 @@ export function start() {
   makePeer();
   timer = setInterval(tick, TICK_MS);
   document.addEventListener('visibilitychange', () => {
-    if (!document.hidden) wake();
+    if (document.hidden) hiddenAt = Date.now();
+    else wake();
   });
   window.addEventListener('online', wake);
   window.addEventListener('offline', () => setStatus('nonet'));
@@ -172,13 +181,27 @@ export function stop() {
 
 // Back on screen or back online: dial now, and make sure a connection that looks open really is.
 function wake() {
+  const away = hiddenAt ? Date.now() - hiddenAt : 0;
+  hiddenAt = 0;
+  wokeAt = Date.now();
   dialFails = 0;
   nextDialAt = 0;
   if (conn?.open) {
     probeFrom = Date.now();
     send({ t: 'ping' });
+  } else if (away > FRESH_AFTER_HIDDEN_MS && Date.now() >= holdUntil) {
+    rebuild(); // the old server line very likely died while we were away
+    return;
   }
   tick();
+}
+
+// Start a fresh line to the introduction server (the old one is dead but doesn't know it).
+function rebuild() {
+  lastRebuild = Date.now();
+  dialTimeouts = 0;
+  pending = null;
+  makePeer();
 }
 
 function makePeer() {
@@ -225,7 +248,9 @@ function makePeer() {
     if (peer !== p) return;
     if (err.type === 'peer-unavailable') {
       // The other phone isn't open right now. Try again later, a bit slower each time.
+      // (The server answered, so our line to it works.)
       pending = null;
+      dialTimeouts = 0;
       dialFails++;
       nextDialAt = Date.now() + Math.min(TICK_MS * 2 ** Math.min(dialFails - 1, 3), BACKOFF_MAX_MS);
       return;
@@ -337,6 +362,14 @@ function dial() {
     if (now - pendingAt < CONNECT_TIMEOUT_MS) return;
     try { pending.close(); } catch { /* ignore */ }
     pending = null;
+    // Neither connected nor told "not here": the server never answered. Right after coming back,
+    // once is enough to tell; otherwise wait for two in a row.
+    dialTimeouts++;
+    const justWoke = now - wokeAt < 20000;
+    if ((justWoke || dialTimeouts >= 2) && now - lastRebuild > REBUILD_GAP_MS) {
+      rebuild();
+      return;
+    }
   }
   if (now < nextDialAt) return;
   const c = peer.connect(ids().theirs, { reliable: true, serialization: 'json' });
@@ -363,6 +396,7 @@ function adopt(c, startedBy) {
       try { old.close(); } catch { /* ignore */ }
     }
     conn = c;
+    dialTimeouts = 0;
     lastRx = Date.now();
     lastPing = 0;
     probeFrom = 0;

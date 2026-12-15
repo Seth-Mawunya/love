@@ -1,5 +1,9 @@
 import * as store from './store.js';
 
+// Someone's picture: their profile photo if they have one, otherwise their emoji.
+export const face = (role, person = store.person(role)) =>
+  person?.photo ? `<img class="face" src="${person.photo}" alt="">` : esc(person?.emoji || '💗');
+
 export const esc = (s) =>
   String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 

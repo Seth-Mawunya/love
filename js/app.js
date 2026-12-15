@@ -21,7 +21,7 @@ if ((navigator.hardwareConcurrency || 8) <= 4 || (navigator.deviceMemory || 8) <
 import { showGuide } from './install-guide.js';
 import * as store from './store.js';
 import * as link from './link.js';
-import { esc, toast, ask, isStandalone, isIOS, ago } from './ui.js';
+import { esc, toast, ask, isStandalone, isIOS, ago, face } from './ui.js';
 import * as chat from './chat.js';
 import * as where from './where.js';
 import * as games from './games/index.js';
@@ -575,7 +575,7 @@ function refreshTitle() {
   back.querySelector('span').textContent = inGame ? 'Games' : 'Chat';
   document.getElementById('topbar').classList.toggle('topbar--chat', isChat);
   document.getElementById('topbar').classList.toggle('topbar--pushed', pushed);
-  document.getElementById('contact-avatar').textContent = store.emojiOf(store.them());
+  document.getElementById('contact-avatar').innerHTML = face(store.them());
   document.getElementById('contact-name').textContent = them;
   renderStatus(link.getPresence());
 }
@@ -659,8 +659,8 @@ function renderHome(view) {
     <!-- Like a contact card: the two of you on top, your status, then round buttons for what you do most. -->
     <section class="us-card" aria-label="Us">
       <button class="us-card__faces" type="button" data-edit aria-label="Edit names">
-        <span class="avatar avatar--${me}" aria-hidden="true">${esc(store.emojiOf(me))}</span>
-        <span class="avatar avatar--${them}" aria-hidden="true">${esc(store.emojiOf(them))}</span>
+        <span class="avatar avatar--${me}" aria-hidden="true">${face(me)}</span>
+        <span class="avatar avatar--${them}" aria-hidden="true">${face(them)}</span>
         <span class="couple__heart ${link.isTogether() ? '' : 'couple__heart--away'}" aria-hidden="true">💞</span>
       </button>
       <h2 class="us-card__name">${esc(store.nestName() || `${store.nameOf(me)} & ${store.nameOf(them)}`)}</h2>
@@ -765,14 +765,74 @@ function editSheet({ title, body, onOpen }) {
   });
 }
 
-// Edit one person's name and emoji.
+// A profile photo: drag to move it, slide to zoom; it's saved as a small round picture (about 20 KB).
+// Resolves with a function that makes the picture once you tap Save.
+function photoCropper(box, zoom, file) {
+  return new Promise((resolve, reject) => {
+    const url = URL.createObjectURL(file);
+    const img = new Image();
+    img.onerror = () => { URL.revokeObjectURL(url); reject(new Error('That picture couldn’t be opened. Try another one.')); };
+    img.onload = () => {
+      const B = box.clientWidth;
+      const base = B / Math.min(img.naturalWidth, img.naturalHeight); // the picture just fills the circle
+      let z = 1;
+      let x = 0; // where the middle of the picture is, from the middle of the circle
+      let y = 0;
+      img.className = 'crop__img';
+      img.alt = '';
+      img.draggable = false;
+      box.replaceChildren(img);
+      const place = () => {
+        const w = img.naturalWidth * base * z;
+        const h = img.naturalHeight * base * z;
+        x = Math.max(-(w - B) / 2, Math.min((w - B) / 2, x)); // never leave a gap in the circle
+        y = Math.max(-(h - B) / 2, Math.min((h - B) / 2, y));
+        img.style.width = `${w}px`;
+        img.style.height = `${h}px`;
+        img.style.transform = `translate(calc(-50% + ${x}px), calc(-50% + ${y}px))`;
+      };
+      place();
+      let from = null;
+      box.onpointerdown = (e) => { from = { px: e.clientX, py: e.clientY, x, y }; box.setPointerCapture?.(e.pointerId); };
+      box.onpointermove = (e) => { if (!from) return; x = from.x + e.clientX - from.px; y = from.y + e.clientY - from.py; place(); };
+      box.onpointerup = box.onpointercancel = () => { from = null; };
+      zoom.value = '1';
+      zoom.oninput = () => { z = +zoom.value; place(); };
+      resolve(() => {
+        const S = 320;
+        const k = S / B;
+        const c = document.createElement('canvas');
+        c.width = c.height = S;
+        const w = img.naturalWidth * base * z * k;
+        const h = img.naturalHeight * base * z * k;
+        c.getContext('2d').drawImage(img, S / 2 + x * k - w / 2, S / 2 + y * k - h / 2, w, h);
+        let out = c.toDataURL('image/jpeg', 0.85);
+        if (out.length > 150000) out = c.toDataURL('image/jpeg', 0.6);
+        URL.revokeObjectURL(url);
+        return out;
+      });
+    };
+    img.src = url;
+  });
+}
+
+// Edit one person's name, emoji and photo.
 async function editPerson(role, label) {
   const p = store.person(role);
   let emoji = p.emoji;
+  let photo = p.photo || '';
+  let makePhoto = null; // set while a new photo is being placed
   const got = await editSheet({
     title: label,
     body: `
-      <div class="sheet__avatar avatar--${role}" id="sheet-avatar">${esc(p.emoji)}</div>
+      <div class="sheet__avatar avatar--${role}" id="sheet-avatar">${face(role)}</div>
+      <div class="crop" id="crop" hidden></div>
+      <input type="range" class="crop__zoom" id="crop-zoom" min="1" max="3" step="0.01" value="1" aria-label="Zoom" hidden>
+      <p class="crop__hint" id="crop-hint" hidden>Drag to move · slide to zoom</p>
+      <div class="photo-btns">
+        <label class="btn btn--small" id="photo-pick">📷 <span>${photo ? 'Change photo' : 'Add a photo'}</span><input type="file" accept="image/*" id="photo-in" hidden></label>
+        <button type="button" class="btn btn--small btn--ghost" id="photo-rm" ${photo ? '' : 'hidden'}>Remove photo</button>
+      </div>
       <label class="field">
         <span class="field__label">Name</span>
         <input class="input" name="name" value="${esc(p.name)}" maxlength="24" required autocomplete="off">
@@ -781,17 +841,46 @@ async function editPerson(role, label) {
         ${EMOJIS.map((e) => `<button type="button" data-emoji="${e}" aria-pressed="${e === p.emoji}">${e}</button>`).join('')}
       </div>`,
     onOpen(d) {
+      const avatar = d.querySelector('#sheet-avatar');
+      const crop = d.querySelector('#crop');
+      const zoom = d.querySelector('#crop-zoom');
+      const hint = d.querySelector('#crop-hint');
+      const rm = d.querySelector('#photo-rm');
+      const showCrop = (on) => { crop.hidden = zoom.hidden = hint.hidden = !on; avatar.hidden = on; };
       d.querySelector('.emoji-picker').addEventListener('click', (e) => {
         const b = e.target.closest('[data-emoji]');
         if (!b) return;
         emoji = b.dataset.emoji;
-        d.querySelector('#sheet-avatar').textContent = emoji;
+        if (!photo && !makePhoto) avatar.textContent = emoji;
         d.querySelectorAll('[data-emoji]').forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
+      });
+      d.querySelector('#photo-in').addEventListener('change', async (e) => {
+        const file = e.target.files?.[0];
+        e.target.value = '';
+        if (!file) return;
+        showCrop(true);
+        try {
+          makePhoto = await photoCropper(crop, zoom, file);
+          rm.hidden = false;
+          d.querySelector('#photo-pick span').textContent = 'Change photo';
+        } catch (err) {
+          showCrop(false);
+          toast(err.message);
+        }
+      });
+      rm.addEventListener('click', () => {
+        photo = '';
+        makePhoto = null;
+        showCrop(false);
+        avatar.textContent = emoji;
+        rm.hidden = true;
+        d.querySelector('#photo-pick span').textContent = 'Add a photo';
       });
     },
   });
   if (!got) return false;
-  savePeople({ [role]: { name: got.name, emoji } });
+  if (makePhoto) photo = makePhoto();
+  savePeople({ [role]: { name: got.name, emoji, photo } });
   return true;
 }
 
@@ -808,7 +897,7 @@ function nestRows() {
     const partner = n.partner || { name: n.role === 'a' ? 'Sugar' : 'Honey', emoji: '💗' };
     const isActive = n.id === active;
     return `<div class="row row--nest">
-      <span class="avatar avatar--small avatar--${n.role === 'a' ? 'b' : 'a'}" aria-hidden="true">${esc(partner.emoji)}</span>
+      <span class="avatar avatar--small avatar--${n.role === 'a' ? 'b' : 'a'}" aria-hidden="true">${face(null, partner)}</span>
       <span class="row__label">${esc(n.nest || partner.name)}<small>${n.nest ? `with ${esc(partner.name)} · ` : ''}${prettyCode(n.code)}</small></span>
       ${isActive ? '<span class="row__value">Open</span>' : `<button class="btn btn--small" type="button" data-switch="${esc(n.id)}">Open</button>`}
     </div>`;
@@ -834,14 +923,14 @@ function renderSettings(view) {
 
   view.innerHTML = `
     <button type="button" class="profile" id="edit-me">
-      <span class="profile__avatar avatar--${me}" aria-hidden="true">${esc(store.emojiOf(me))}</span>
+      <span class="profile__avatar avatar--${me}" aria-hidden="true">${face(me)}</span>
       <span class="profile__text"><strong>${esc(store.nameOf(me))}</strong><small>Your name and picture</small></span>
       <span class="row__chev" aria-hidden="true">${ICONS.chevron}</span>
     </button>
 
     ${group('Our nest', [
       row({ id: 'edit-nest', icon: '🪺', tint: '#8e6c4a', label: 'Nest name', value: esc(store.nestName()) || 'Add a name' }),
-      row({ id: 'edit-them', icon: esc(store.emojiOf(them)), tint: 'var(--c-b)', label: 'Your love', value: themName }),
+      row({ id: 'edit-them', icon: face(them), tint: 'var(--c-b)', label: 'Your love', value: themName }),
       row({ id: 'copy-code', icon: '🔑', tint: '#8e8e93', label: 'Secret code', value: prettyCode(s.pair.code), kind: 'plain' }),
       row({ id: 'invite', icon: '💌', tint: '#ff2d55', label: 'Send the invite again' }),
     ], 'Keep your code secret: it’s how your two phones find each other. Names update on both phones.')}

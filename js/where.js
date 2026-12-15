@@ -2,7 +2,7 @@
 // Location is only sent while Sweet Nest is open on that phone, and only if that person allows it.
 import * as store from './store.js';
 import * as link from './link.js';
-import { esc, toast, ask, ago } from './ui.js';
+import { esc, toast, ask, ago, face } from './ui.js';
 import * as push from './push.js';
 import * as chat from './chat.js';
 import { SERVER } from './server.js';
@@ -223,7 +223,7 @@ export function miniMap(points, w = 230, h = 130) {
   }
   const at = ps.map((p) => ({ x: Math.round(p.x - left), y: Math.round(p.y - top) }));
   const line = at.length > 1 ? `<svg class="lmap__line" viewBox="0 0 ${w} ${h}" aria-hidden="true"><line x1="${at[0].x}" y1="${at[0].y}" x2="${at[1].x}" y2="${at[1].y}"/></svg>` : '';
-  const pins = points.map((pt, i) => `<span class="lmap__pin pin--${pt.role}" style="left:${at[i].x}px;top:${at[i].y}px"><span>${esc(store.emojiOf(pt.role))}</span></span>`).join('');
+  const pins = points.map((pt, i) => `<span class="lmap__pin pin--${pt.role}" style="left:${at[i].x}px;top:${at[i].y}px"><span>${face(pt.role)}</span></span>`).join('');
   return `<span class="lmap" style="width:${w}px;height:${h}px">${tiles}${line}${pins}</span>`;
 }
 
@@ -255,7 +255,7 @@ function cardView() {
   else if (i.theirs) lines = '<span class="gcard__status">Share yours to see how far apart you are</span>';
   const newest = [i.mine, i.theirs].filter(Boolean).sort((a, b) => b.ts - a.ts)[0];
   return {
-    sig: JSON.stringify([i.mine?.ts, i.theirs?.ts, i.drive, store.emojiOf('a'), store.emojiOf('b')]),
+    sig: JSON.stringify([i.mine?.ts, i.theirs?.ts, i.drive, store.emojiOf('a'), store.emojiOf('b'), store.photoOf('a').length, store.photoOf('b').length]),
     html: `<span class="gcard__art lcard__art">${miniMap(pts)}</span>
       <span class="gcard__cap">
         <strong>📍 Where we are</strong>
@@ -299,7 +299,7 @@ function updateInfo() {
 function pinIcon(role) {
   return window.L.divIcon({
     className: `pin pin--${role}`,
-    html: `<span class="pin__emoji"><span>${esc(store.emojiOf(role))}</span></span>`,
+    html: `<span class="pin__emoji"><span>${face(role)}</span></span>`,
     iconSize: [40, 40],
     iconAnchor: [20, 40],
   });

@@ -219,6 +219,8 @@ export const person = (role) => state.people[role];
 export const nestName = () => state.people.nest?.name || '';
 const PEOPLE_KEYS = ['a', 'b', 'nest'];
 const partTs = (p, k) => p?.[k]?.ts ?? p?.ts ?? 0;
+// A profile photo travels as a small round JPEG (about 20 KB); anything else is ignored.
+const okPhoto = (s) => (typeof s === 'string' && /^data:image\/(jpeg|webp|png);base64,[A-Za-z0-9+/=]+$/.test(s) && s.length < 200000 ? s : '');
 
 // Names (and the nest name) from the other phone: keep whichever version of each part is newer.
 // Returns true if anything changed.
@@ -233,7 +235,7 @@ export function mergePeople(incoming) {
     if (partTs(incoming, k) > partTs(cur, k)) {
       next[k] = k === 'nest'
         ? { name: inc.name.slice(0, 40), ts: partTs(incoming, k) }
-        : { name: inc.name.slice(0, 24) || cur[k].name, emoji: String(inc.emoji || cur[k].emoji).slice(0, 8), ts: partTs(incoming, k) };
+        : { name: inc.name.slice(0, 24) || cur[k].name, emoji: String(inc.emoji || cur[k].emoji).slice(0, 8), photo: okPhoto(inc.photo), ts: partTs(incoming, k) };
       changed = true;
     }
   }
@@ -253,8 +255,9 @@ export function setPeople(changes) {
       const name = String(changes.nest || '').trim().slice(0, 40);
       if (name !== (next.nest?.name || '')) next.nest = { name, ts: now };
     } else {
-      const p = { name: String(changes[k].name || '').trim().slice(0, 24) || next[k].name, emoji: changes[k].emoji || next[k].emoji };
-      if (p.name !== next[k].name || p.emoji !== next[k].emoji) next[k] = { ...p, ts: now };
+      const photo = 'photo' in changes[k] ? okPhoto(changes[k].photo) : next[k].photo || '';
+      const p = { name: String(changes[k].name || '').trim().slice(0, 24) || next[k].name, emoji: changes[k].emoji || next[k].emoji, photo };
+      if (p.name !== next[k].name || p.emoji !== next[k].emoji || p.photo !== (next[k].photo || '')) next[k] = { ...p, ts: now };
     }
   }
   next.ts = Math.max(...PEOPLE_KEYS.map((k) => partTs(next, k)));
@@ -264,5 +267,6 @@ export function setPeople(changes) {
 
 export const nameOf = (role) => state.people[role]?.name || (role === 'a' ? 'Honey' : 'Sugar');
 export const emojiOf = (role) => state.people[role]?.emoji || '💗';
+export const photoOf = (role) => state.people[role]?.photo || '';
 
 export const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);

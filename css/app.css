@@ -1580,3 +1580,24 @@ dialog.lock::backdrop { background: var(--c-bg); }
 .lcard__dir { display: flex; align-items: center; gap: 6px; font-size: var(--fs-s); }
 .lcard__arrow { display: grid; place-items: center; flex: none; width: 22px; height: 22px; border-radius: 50%; background: var(--c-primary); }
 .lcard__arrow svg { width: 13px; height: 13px; fill: var(--c-on-primary); transform: rotate(var(--deg)); }
+
+/* ---------- profile photos ---------- */
+/* A photo fills the round picture wherever an emoji face would be. */
+.face { display: block; width: 100%; height: 100%; object-fit: cover; border-radius: inherit; }
+:is(.avatar, .contact__avatar, .profile__avatar, .sheet__avatar, .row__icon, .lmap__pin):has(> .face) { overflow: hidden; padding: 0; }
+.row__icon:has(> .face) { border-radius: 50%; }
+:is(.lmap__pin, .pin__emoji) > span:has(> .face) { display: block; width: 100%; height: 100%; border-radius: 50%; overflow: hidden; }
+
+/* choosing a photo: drag it inside the circle, slide to zoom */
+.crop {
+  position: relative; width: 220px; height: 220px; margin: 0 auto; flex: none;
+  border-radius: 50%; overflow: hidden; background: #000;
+  touch-action: none; cursor: grab;
+  box-shadow: 0 0 0 3px var(--c-primary), 0 16px 34px -14px rgba(0, 0, 0, 0.55);
+}
+.crop:active { cursor: grabbing; }
+.crop__img { position: absolute; left: 50%; top: 50%; max-width: none; user-select: none; -webkit-user-select: none; pointer-events: none; }
+.crop__zoom { display: block; width: 220px; margin: 0 auto; accent-color: var(--c-primary); }
+.crop__hint { margin: 0; text-align: center; color: var(--c-muted); font-size: var(--fs-xs); }
+:is(.crop, .crop__zoom, .crop__hint, .sheet__avatar)[hidden] { display: none; }
+.photo-btns { display: flex; justify-content: center; gap: var(--space-2); flex-wrap: wrap; }

@@ -74,13 +74,15 @@ function ritualHtml() {
   else if (today[store.them()]) hint = `${name} already said it today — say it back! ${fire ? `(${fire})` : ''}`;
   else hint = n ? `Say it today to keep your ${fire} going` : 'Say it every day. When you both do, your streak grows 🔥';
   return `
-    <section class="card">
-      <h2>☀️ Morning &amp; night 🌙</h2>
-      <div class="btn-row">
-        <button class="btn ${hour < 12 ? 'btn--primary' : ''}" type="button" data-ritual="morning">☀️ Good morning</button>
-        <button class="btn ${hour >= 17 ? 'btn--primary' : ''}" type="button" data-ritual="night">🌙 Good night</button>
+    <section class="group">
+      <h2 class="group__title">Morning &amp; night</h2>
+      <div class="card">
+        <div class="btn-row">
+          <button class="btn ${hour < 12 ? 'btn--primary' : ''}" type="button" data-ritual="morning">☀️ Good morning</button>
+          <button class="btn ${hour >= 17 ? 'btn--primary' : ''}" type="button" data-ritual="night">🌙 Good night</button>
+        </div>
       </div>
-      <p class="card__hint">${hint}</p>
+      <p class="group__foot">${hint}</p>
     </section>`;
 }
 
@@ -222,7 +224,7 @@ function statsHtml() {
     parts.push(`<div class="stat"><span class="stat__num">${k > 0 ? k : '🎉'}</span><span class="stat__label">${esc(sp.label)} ${when}</span></div>`);
   }
   return `<section class="card stats" aria-label="Our numbers">${parts.join('')}</section>
-    ${sp.since ? '' : '<p class="card__hint center"><a href="#/settings">Add the day you got together</a> to count your days 💞</p>'}`;
+    ${sp.since ? '' : '<p class="group__foot center"><a href="#/settings">Add the day you got together</a> to count your days 💞</p>'}`;
 }
 
 function moodHtml() {
@@ -230,12 +232,14 @@ function moodHtml() {
   const mine = s.moods[store.me()]?.e;
   const theirs = s.moods[store.them()];
   return `
-    <section class="card">
-      <h2>How are you feeling?</h2>
-      <div class="mood-picker" role="group" aria-label="My mood">
-        ${MOODS.map((e) => `<button type="button" data-mood="${e}" aria-pressed="${e === mine}">${e}</button>`).join('')}
+    <section class="group">
+      <h2 class="group__title">How are you feeling?</h2>
+      <div class="card">
+        <div class="mood-picker" role="group" aria-label="My mood">
+          ${MOODS.map((e) => `<button type="button" data-mood="${e}" aria-pressed="${e === mine}">${e}</button>`).join('')}
+        </div>
       </div>
-      <p class="card__hint">${
+      <p class="group__foot">${
         theirs ? `${esc(store.nameOf(store.them()))} is feeling ${esc(theirs.e)}` : `${esc(store.nameOf(store.them()))} hasn’t picked a mood yet.`
       }</p>
     </section>`;
@@ -262,24 +266,28 @@ function dailyHtml() {
     body = `<div class="reveal"><div><p class="label">You</p><p>${esc(ans[me])}</p></div><div><p class="label">${theirName}</p><p>${esc(ans[them])}</p></div></div>`;
   }
   return `
-    <section class="card">
-      <h2>💭 Question of the day</h2>
-      <p class="prompt-card prompt-card--small">${esc(todaysQuestion())}</p>
-      ${body}
+    <section class="group">
+      <h2 class="group__title">Question of the day</h2>
+      <div class="card">
+        <p class="prompt-card prompt-card--small">${esc(todaysQuestion())}</p>
+        ${body}
+      </div>
     </section>`;
 }
 
 function touchHtml() {
   return `
-    <section class="card touch" id="touch">
-      <h2>Hold the heart together</h2>
-      <button class="touch__heart" type="button" id="touch-btn" aria-label="Hold the heart">💗</button>
-      <p class="touch__text" id="touch-text" aria-live="polite"></p>
+    <section class="group">
+      <h2 class="group__title">Hold the heart together</h2>
+      <div class="card touch" id="touch">
+        <button class="touch__heart" type="button" id="touch-btn" aria-label="Hold the heart">💗</button>
+        <p class="touch__text" id="touch-text" aria-live="polite"></p>
+      </div>
     </section>`;
 }
 
 export function homeCards() {
-  return { top: statsHtml(), bottom: `${ritualHtml()}${touchHtml()}${dailyHtml()}${moodHtml()}` };
+  return { top: statsHtml(), bottom: `${touchHtml()}${ritualHtml()}${dailyHtml()}${moodHtml()}` };
 }
 
 export function bindHome(view) {

@@ -165,9 +165,9 @@ export function render(el) {
   const done = items.filter((x) => x.done).sort((a, b) => b.doneAt - a.doneAt);
 
   el.innerHTML = `
-    <section class="card">
-      <h2>💌 “Open when…” letters</h2>
-      <p class="card__hint">Sealed letters for the right moment. ${name} can’t read them until they tap to open — and you’ll know when they do.</p>
+    <section class="group">
+      <h2 class="group__title">“Open when…” letters</h2>
+      <div class="card">
       ${forMe.length ? `<ul class="nest-list">${forMe.map((l) => letterRow(l, false)).join('')}</ul>` : `<p class="card__hint">No letters from ${name} yet. Write one first — maybe they’ll write back 😉</p>`}
       <button class="btn btn--primary btn--block" type="button" id="write">✍️ Write a letter for ${name}</button>
       ${fromMe.length ? `
@@ -175,10 +175,13 @@ export function render(el) {
         <summary>Letters you wrote (${fromMe.length})</summary>
         <ul class="nest-list">${fromMe.map((l) => letterRow(l, true)).join('')}</ul>
       </details>` : ''}
+      </div>
+      <p class="group__foot">Sealed letters for the right moment. ${name} can’t read them until they tap to open, and you’ll know when they do.</p>
     </section>
 
-    <section class="card">
-      <h2>🎲 Date night idea</h2>
+    <section class="group">
+      <h2 class="group__title">Date night idea</h2>
+      <div class="card">
       <div class="segmented" role="radiogroup" aria-label="Where">
         ${PLACES.map(([k, label]) => `<label><input type="radio" name="place" value="${k}" ${k === place ? 'checked' : ''}><span>${label}</span></label>`).join('')}
       </div>
@@ -188,10 +191,12 @@ export function render(el) {
         <button class="btn" type="button" id="send-idea" ${idea ? '' : 'disabled'}>💬 Send to ${name}</button>
         <button class="btn" type="button" id="keep-idea" ${idea ? '' : 'disabled'}>＋ Bucket list</button>
       </div>
+      </div>
     </section>
 
-    <section class="card">
-      <h2>✨ Our bucket list</h2>
+    <section class="group">
+      <h2 class="group__title">Our bucket list</h2>
+      <div class="card">
       <p class="card__hint">${items.length ? `${done.length} of ${items.length} done${done.length && done.length === items.length ? ' — dream bigger! 🌟' : ''}` : 'Things you want to do together, big or small.'}</p>
       <form class="chat__form" id="bucket-form">
         <label class="sr-only" for="bucket-text">Something to do together</label>
@@ -199,6 +204,7 @@ export function render(el) {
         <button class="btn btn--primary" type="submit">Add</button>
       </form>
       ${todo.length || done.length ? `<ul class="nest-list">${todo.concat(done).map(bucketRow).join('')}</ul>` : ''}
+      </div>
     </section>`;
 
   el.querySelector('#write').addEventListener('click', writeLetter);

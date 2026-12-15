@@ -280,19 +280,24 @@ details.card.more[open] { gap: var(--space-3); }
 .field, .card, .card > * { min-width: 0; }
 .input--code { text-transform: uppercase; letter-spacing: 0.2em; font-weight: 800; text-align: center; font-size: var(--fs-l); }
 
-.segmented { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: var(--space-2); }
+/* iPhone segmented control: a grey track with the chosen option raised */
+.segmented {
+  display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 2px;
+  padding: 2px; border-radius: 9px;
+  background: color-mix(in srgb, var(--c-text) 9%, transparent);
+}
 .segmented label {
   display: flex; align-items: center; justify-content: center; gap: var(--space-2);
-  min-height: var(--tap);
-  border: 1px solid var(--c-border);
-  border-radius: var(--radius-m);
-  background: var(--c-surface-2);
-  font-weight: 700;
+  min-height: 32px;
+  border-radius: 7px;
+  font-size: var(--fs-s); font-weight: 600;
   cursor: pointer;
 }
 .segmented input { position: absolute; opacity: 0; pointer-events: none; }
-.segmented input:checked + span { color: var(--c-primary); }
-.segmented label:has(input:checked) { border-color: var(--c-primary); background: var(--c-primary-soft); }
+.segmented label:has(input:checked) {
+  background: color-mix(in srgb, var(--c-surface) 82%, #ffffff);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.12);
+}
 
 .toggle {
   display: flex;
@@ -385,17 +390,6 @@ details.card.more[open] { gap: var(--space-3); }
 .avatar.avatar--small { width: var(--tap); height: var(--tap); font-size: var(--fs-l); border-width: 2px; flex: none; }
 
 /* ---------- home ---------- */
-.couple {
-  display: grid;
-  grid-template-columns: 1fr auto 1fr;
-  align-items: center;
-  text-align: center;
-}
-.person {
-  display: flex; flex-direction: column; align-items: center; gap: var(--space-1);
-  background: none; border: 0; padding: var(--space-2); cursor: pointer; border-radius: var(--radius-m);
-}
-.person:hover { background: var(--c-surface-2); }
 .avatar {
   display: grid; place-items: center;
   width: var(--avatar); height: var(--avatar);
@@ -405,13 +399,10 @@ details.card.more[open] { gap: var(--space-3); }
 }
 .avatar--a { background: var(--c-a-soft); border-color: var(--c-a); }
 .avatar--b { background: var(--c-b-soft); border-color: var(--c-b); }
-.person__name { font-weight: 800; font-size: var(--fs-l); }
-.person__tag { font-size: var(--fs-xs); color: var(--c-muted); font-weight: 700; }
 .couple__heart { font-size: var(--fs-xxl); animation: beat 1.6s ease-in-out infinite; }
 .couple__heart--away { animation: none; filter: grayscale(0.6); opacity: 0.6; }
 @keyframes beat { 0%, 100% { transform: scale(1); } 15% { transform: scale(1.18); } 30% { transform: scale(1); } 45% { transform: scale(1.12); } }
 
-.actions { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-3); }
 .action {
   display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-1);
   padding: var(--space-4);
@@ -1206,7 +1197,6 @@ dialog.guide { max-height: 92dvh; overflow-y: auto; }
 }
 
 /* the nest's own name, on the Us page */
-.nest-title { margin: var(--space-2) 0 0; text-align: center; font-size: 1.35rem; font-weight: 800; letter-spacing: -0.01em; }
 .field__label small { font-weight: 400; color: var(--c-muted); }
 
 /* ---------- Settings, laid out like the iPhone's own Settings ---------- */
@@ -1228,7 +1218,7 @@ dialog.guide { max-height: 92dvh; overflow-y: auto; }
 .profile__text strong { font-size: 1.25rem; font-weight: 600; }
 .profile__text small { color: var(--c-muted); font-size: var(--fs-s); }
 
-.group { display: block; margin-top: var(--space-5); }
+.group { display: block; margin-top: var(--space-2); }
 .group__title {
   margin: 0 0 6px var(--space-4);
   font-size: 0.8125rem; font-weight: 400; text-transform: uppercase; letter-spacing: 0.02em;
@@ -1314,3 +1304,44 @@ dialog.sheet--form { padding: 0; overflow: hidden; }
   width: 84px; height: 84px; border-radius: 50%;
   font-size: 2.8rem; border: 2px solid transparent;
 }
+
+/* ---------- Us: like a contact card ---------- */
+.us-card { display: flex; flex-direction: column; align-items: center; gap: var(--space-1); padding-top: var(--space-2); text-align: center; }
+.us-card__faces {
+  position: relative; display: flex; align-items: center;
+  border: 0; background: none; padding: 0; cursor: pointer;
+}
+.us-card__faces .avatar { width: 84px; height: 84px; font-size: 2.6rem; }
+.us-card__faces .avatar + .avatar { margin-left: -18px; }
+.us-card__faces .couple__heart {
+  position: absolute; left: calc(50% - 17px); bottom: -10px;
+  display: grid; place-items: center;
+  width: 34px; height: 34px; border-radius: 50%;
+  background: var(--c-surface); box-shadow: 0 1px 3px rgba(0, 0, 0, 0.15);
+  font-size: 1.15rem; line-height: 1;
+}
+.us-card__name { margin-top: var(--space-2); font-size: 1.5rem; font-weight: 700; letter-spacing: -0.01em; }
+.us-card__status { color: var(--c-muted); font-size: var(--fs-s); }
+.us-card__status--on { color: var(--c-ok); }
+
+/* round buttons under the name, like Message / Call / Video in Contacts */
+.quick { display: grid; grid-template-columns: repeat(4, 1fr); gap: var(--space-2); width: 100%; margin-top: var(--space-3); }
+.quick__btn {
+  display: flex; flex-direction: column; align-items: center; gap: 4px;
+  padding: var(--space-2) 0 6px;
+  border: 0; border-radius: 12px;
+  background: var(--c-surface); color: var(--c-primary);
+  font: inherit; font-size: var(--fs-xs); font-weight: 500;
+  text-decoration: none; cursor: pointer;
+}
+.quick__btn:active { background: var(--c-surface-2); }
+.quick__icon { position: relative; display: grid; place-items: center; height: 26px; }
+.quick__icon .icon { width: 24px; height: 24px; }
+.quick__icon .badge { top: -6px; left: 14px; }
+
+/* a slim tip with its button on the right, like iOS suggestions */
+.card--tip { flex-direction: row; align-items: center; gap: var(--space-3); padding: var(--space-3); }
+.card--tip__icon { font-size: 1.5rem; flex: none; }
+.card--tip__text { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.card--tip__text small { color: var(--c-muted); font-size: var(--fs-xs); }
+.us-card__faces .couple__heart--away { opacity: 1; }

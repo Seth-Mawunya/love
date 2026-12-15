@@ -565,7 +565,10 @@ function renderStatus(p) {
     const heart = document.querySelector('.couple__heart');
     heart?.classList.toggle('couple__heart--away', p !== 'together');
     const seen = document.getElementById('seen');
-    if (seen) seen.textContent = seenText();
+    if (seen) {
+      seen.textContent = seenText();
+      seen.classList.toggle('us-card__status--on', p === 'together');
+    }
   }
 }
 
@@ -598,15 +601,6 @@ const BUZZES = [
   ['miss', '🥺', 'Miss you'],
 ];
 
-function personButton(role, tag) {
-  return `
-    <button class="person" type="button" data-edit aria-label="Edit names">
-      <span class="avatar avatar--${role}" aria-hidden="true">${esc(store.emojiOf(role))}</span>
-      <span class="person__name">${esc(store.nameOf(role))}</span>
-      <span class="person__tag">${tag}${store.get().moods[role]?.e ? ` · ${esc(store.get().moods[role].e)}` : ''}</span>
-    </button>`;
-}
-
 function renderHome(view) {
   const me = store.me();
   const them = store.them();
@@ -614,40 +608,36 @@ function renderHome(view) {
   const extra = love.homeCards();
   view.innerHTML = `
     ${inPhoneBrowser() ? browserWarning(store.get().pair.code, me) : ''}
-    ${store.nestName() ? `<h2 class="nest-title">🪺 ${esc(store.nestName())}</h2>` : ''}
-    <section class="card couple" aria-label="Us">
-      ${personButton(me, 'You')}
-      <span class="couple__heart ${link.isTogether() ? '' : 'couple__heart--away'}" aria-hidden="true">💞</span>
-      ${personButton(them, 'Your love')}
+    ${push.state() === 'off' ? `
+    <section class="card card--tip" id="notify-card">
+      <span class="card--tip__icon" aria-hidden="true">🔔</span>
+      <div class="card--tip__text">
+        <strong>Turn on notifications</strong>
+        <small>Know the moment ${esc(store.nameOf(them))} sends you something, even when Sweet Nest is closed.</small>
+      </div>
+      <button class="btn btn--primary btn--small" type="button" id="notify-on">Turn on</button>
+    </section>` : ''}
+
+    <!-- Like a contact card: the two of you on top, your status, then round buttons for what you do most. -->
+    <section class="us-card" aria-label="Us">
+      <button class="us-card__faces" type="button" data-edit aria-label="Edit names">
+        <span class="avatar avatar--${me}" aria-hidden="true">${esc(store.emojiOf(me))}</span>
+        <span class="avatar avatar--${them}" aria-hidden="true">${esc(store.emojiOf(them))}</span>
+        <span class="couple__heart ${link.isTogether() ? '' : 'couple__heart--away'}" aria-hidden="true">💞</span>
+      </button>
+      <h2 class="us-card__name">${esc(store.nestName() || `${store.nameOf(me)} & ${store.nameOf(them)}`)}</h2>
+      <p class="us-card__status ${link.isTogether() ? 'us-card__status--on' : ''}" id="seen">${esc(seenText())}</p>
+      <nav class="quick" aria-label="Quick actions">
+        <a class="quick__btn" href="#/chat"><span class="quick__icon" aria-hidden="true">${ICONS.chat}${unread ? `<span class="badge">${unread}</span>` : ''}</span>Message</a>
+        <button class="quick__btn" type="button" id="quick-call"><span class="quick__icon" aria-hidden="true">${ICONS.phone}</span>Call</button>
+        <a class="quick__btn" href="#/where"><span class="quick__icon" aria-hidden="true">${ICONS.pin}</span>Location</a>
+        <a class="quick__btn" href="#/games"><span class="quick__icon" aria-hidden="true">${ICONS.games}</span>Play</a>
+      </nav>
     </section>
-    <p class="card__hint center" id="seen">${esc(seenText())}</p>
     ${extra.top}
 
-    <section class="actions" aria-label="What to do">
-      <a class="action" href="#/chat">
-        <span class="action__icon" aria-hidden="true">💬</span>
-        <span class="action__title">Chat</span>
-        <span class="action__sub">${unread ? `${unread} new` : 'Say something sweet'}</span>
-      </a>
-      <a class="action" href="#/where">
-        <span class="action__icon" aria-hidden="true">📍</span>
-        <span class="action__title">Where are you?</span>
-        <span class="action__sub">See ${esc(store.nameOf(them))} on the map</span>
-      </a>
-      <a class="action" href="#/love">
-        <span class="action__icon" aria-hidden="true">💌</span>
-        <span class="action__title">Love notes</span>
-        <span class="action__sub">Letters, bucket list, date ideas</span>
-      </a>
-      <a class="action" href="#/games">
-        <span class="action__icon" aria-hidden="true">🎮</span>
-        <span class="action__title">Play together</span>
-        <span class="action__sub">Twelve games to play</span>
-      </a>
-    </section>
-
-    <section class="card">
-      <h2>Send a little something</h2>
+    <section class="group">
+      <h2 class="group__title">Send a little something</h2>
       <div class="buzz-row">
         ${BUZZES.map(
           ([k, e, l]) => `<button class="buzz" type="button" data-buzz="${k}"><span class="buzz__emoji" aria-hidden="true">${e}</span>${l}</button>`
@@ -655,15 +645,10 @@ function renderHome(view) {
       </div>
     </section>
     ${extra.bottom}
-    ${push.state() === 'off' ? `
-    <section class="card" id="notify-card">
-      <h2>🔔 Get notified when the app is closed</h2>
-      <p class="card__hint">Know the moment ${esc(store.nameOf(them))} sends you something, even when Sweet Nest is closed.</p>
-      <button class="btn btn--primary btn--block" type="button" id="notify-on">Turn on notifications</button>
-    </section>` : ''}
     ${inPhoneBrowser() ? '' : installCard()}`;
 
   view.querySelectorAll('[data-edit]').forEach((b) => b.addEventListener('click', () => appApi.go('#/settings')));
+  view.querySelector('#quick-call').addEventListener('click', () => document.getElementById('call-btn').click());
   view.querySelectorAll('[data-buzz]').forEach((b) =>
     b.addEventListener('click', () => chat.sendBuzz(b.dataset.buzz))
   );

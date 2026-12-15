@@ -343,6 +343,7 @@ export function render(view) {
   const them = store.them();
   view.innerHTML = `
     <section class="chat" aria-label="Chat with ${esc(store.nameOf(them))}">
+      <div class="nudge" id="nudge" hidden></div>
       <ol class="chat__list" id="msgs"></ol>
       <div class="typing" id="typing" hidden><span class="typing__dots" aria-hidden="true"><i></i><i></i><i></i></span><span class="sr-only" aria-live="polite" id="typing-text"></span></div>
       <div class="tray" id="tray" hidden>
@@ -370,6 +371,45 @@ export function render(view) {
 
   const list = view.querySelector('#msgs');
   const input = view.querySelector('#msg');
+  const nudge = view.querySelector('#nudge');
+  // A banner at the top of the chat when notifications can't reach this phone, or theirs.
+  const showNudge = () => {
+    const name = esc(store.nameOf(them));
+    const st = push.state();
+    const snoozed = Date.now() - (store.get().push.nudgeTs || 0) < 3 * 86400000;
+    let html = '';
+    if (st === 'off' && !snoozed) {
+      html = `<span class="nudge__icon" aria-hidden="true">🔔</span>
+        <span class="nudge__text"><strong>Know when ${name} texts you</strong>Turn on notifications so you hear about messages and game moves when the app is closed.</span>
+        <button class="nudge__btn" type="button" id="nudge-on">Turn on</button>
+        <button class="nudge__x" type="button" id="nudge-x" aria-label="Not now">✕</button>`;
+    } else if (st === 'blocked' && !snoozed) {
+      html = `<span class="nudge__icon" aria-hidden="true">🔕</span>
+        <span class="nudge__text"><strong>Notifications are blocked</strong>Open your phone’s Settings → Notifications → Sweet Nest and allow them.</span>
+        <button class="nudge__x" type="button" id="nudge-x" aria-label="Hide">✕</button>`;
+    } else if (store.get().partnerNotif === false) {
+      html = `<span class="nudge__icon" aria-hidden="true">🔕</span>
+        <span class="nudge__text"><strong>${name} won’t be notified yet</strong>${name} hasn’t turned on notifications, so they’ll see your messages when they open Sweet Nest.</span>`;
+    }
+    nudge.hidden = !html;
+    if (nudge.innerHTML !== html) nudge.innerHTML = html;
+  };
+  nudge.addEventListener('click', async (e) => {
+    if (e.target.closest('#nudge-x')) {
+      store.update((s) => { s.push.nudgeTs = Date.now(); });
+      return showNudge();
+    }
+    const on = e.target.closest('#nudge-on');
+    if (!on) return;
+    on.disabled = true;
+    const why = await push.enable();
+    on.disabled = false;
+    if (why) return toast(why, { ms: 7000 });
+    sfx.play('right');
+    toast('🔔 Notifications are on');
+    showNudge();
+  });
+  showNudge();
   const typing = view.querySelector('#typing');
   const form = view.querySelector('#chat-form');
   const recBar = view.querySelector('#rec');
@@ -432,6 +472,7 @@ export function render(view) {
   const unsub = store.subscribe(() => {
     draw();
     clearUnread();
+    showNudge();
   });
   const onVis = () => clearUnread();
   document.addEventListener('visibilitychange', onVis);

@@ -27,6 +27,7 @@ const DEFAULTS = {
   lastSeen: 0,
   push: { send: true, preview: true, setupDone: false, on: false }, // on = built-in notifications set up on this phone
   partnerIOS: null,
+  partnerNotif: null, // has their phone turned on notifications? (null = don't know yet)
   pendingAsk: 0,
   createdAt: 0,
   moods: { a: null, b: null }, // { e, ts }

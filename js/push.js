@@ -26,6 +26,9 @@ export function init() {
     if (typeof d.ios === 'boolean' && d.ios !== store.get().partnerIOS) {
       store.update((s) => { s.partnerIOS = d.ios; });
     }
+    if (typeof d.notif === 'boolean' && d.notif !== store.get().partnerNotif) {
+      store.update((s) => { s.partnerNotif = d.notif; });
+    }
   });
   document.addEventListener('visibilitychange', sendVisibility);
   // Tapping a notification while the app is already open: go to the right screen.
@@ -36,7 +39,7 @@ export function init() {
 }
 
 function sendVisibility() {
-  link.send({ t: 'vis', hidden: document.hidden, ios: isIOS() });
+  link.send({ t: 'vis', hidden: document.hidden, ios: isIOS(), notif: state() === 'on' });
 }
 
 /* ---------- built-in notifications ---------- */
@@ -85,11 +88,13 @@ export async function enable() {
     return 'Couldn’t reach the Sweet Nest server. Check your internet and try again.';
   }
   store.update((s) => { s.push.on = true; s.push.setupDone = true; });
+  sendVisibility(); // let their phone know notifications now reach this one
   return '';
 }
 
 export async function disable() {
   store.update((s) => { s.push.on = false; });
+  sendVisibility();
   try {
     const sub = await subscription(false);
     if (sub) {

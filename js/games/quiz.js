@@ -8,6 +8,13 @@ export default {
   title: 'How Well Do You Know Me?',
   emoji: '💭',
   blurb: 'Guess each other’s answers',
+  status(s, me, them) {
+    if (!s) return 'Tap to play';
+    const guesser = s.asker === 'a' ? 'b' : 'a';
+    if (s.phase === 'ask') return s.asker === me ? 'Your turn to ask ✨' : `${them} is writing a question…`;
+    if (s.phase === 'guess') return guesser === me ? 'Your move: guess the answer ✨' : `Waiting for ${them} to guess…`;
+    return s.asker === me ? 'Your move: was it right? ✨' : `${them} is checking your guess…`;
+  },
   render(el, ctx) {
     const s = ctx.get() || fresh();
     const me = ctx.me();
@@ -80,18 +87,19 @@ export default {
       });
       askForm.addEventListener('submit', (e) => {
         e.preventDefault();
-        ctx.set({ ...s, phase: 'guess', q: askForm.q.value.trim(), ans: askForm.ans.value.trim(), guess: '' });
+        ctx.set({ ...s, phase: 'guess', q: askForm.q.value.trim(), ans: askForm.ans.value.trim(), guess: '' }, { card: true });
       });
     }
     el.querySelector('#guess-form')?.addEventListener('submit', (e) => {
       e.preventDefault();
-      ctx.set({ ...s, phase: 'reveal', guess: e.target.guess.value.trim() });
+      ctx.set({ ...s, phase: 'reveal', guess: e.target.guess.value.trim() }, { card: true });
     });
     el.querySelectorAll('[data-right]').forEach((b) =>
       b.addEventListener('click', () => {
         const score = { ...s.score };
         if (b.dataset.right === '1') score[guesser] = (score[guesser] || 0) + 1;
-        ctx.set({ phase: 'ask', asker: guesser, q: '', ans: '', guess: '', score });
+        ctx.sound(b.dataset.right === '1' ? 'right' : 'wrong');
+        ctx.set({ phase: 'ask', asker: guesser, q: '', ans: '', guess: '', score }, { card: true });
       })
     );
   },

@@ -63,6 +63,14 @@ export default {
   title: 'Word Duel',
   emoji: '🔤',
   blurb: 'Crack each other’s secret word',
+  status(s, me, them) {
+    const other = me === 'a' ? 'b' : 'a';
+    const mine = s?.for?.[me];
+    const theirs = s?.for?.[other];
+    if (mine?.word && !mine.done) return `Your move: crack ${them}’s word ✨`;
+    if (!theirs?.word || theirs.done) return `Your move: pick a word for ${them} ✨`;
+    return `${them} is cracking your word…`;
+  },
   merge(local, remote) {
     const out = { ...remote, for: {}, score: {} };
     for (const r of ['a', 'b']) {
@@ -108,6 +116,7 @@ export default {
                   ${[...row].map((k) => `<button type="button" class="wd-key ${colours[k] ? 'wd-' + colours[k] : ''}" data-k="${k}">${k}</button>`).join('')}
                   ${ri === 2 ? '<button type="button" class="wd-key wd-key--wide" data-k="back" aria-label="Delete">⌫</button>' : ''}
                 </div>`).join('')}
+                <button type="button" class="btn btn--primary btn--block" id="wd-go" ${typed.length === mine.word.length ? '' : 'disabled'}>Send guess ↑</button>
               </div>`
         }`;
     }
@@ -145,7 +154,7 @@ export default {
       ${setter}
       <p class="game-sub">🟩 right spot · 🟨 in the word · ⬜ not in it. Points: 7 minus the tries you needed.</p>`;
 
-    const save = (patch) => ctx.set({ ...fresh(), ...s, for: { ...fresh().for, ...s.for, ...patch.for }, score: patch.score || s.score });
+    const save = (patch, card = false) => ctx.set({ ...fresh(), ...s, for: { ...fresh().for, ...s.for, ...patch.for }, score: patch.score || s.score }, { card });
 
     const submit = () => {
       if (mine.done || !mine.word) return;
@@ -156,7 +165,8 @@ export default {
       const score = { ...s.score };
       if (won) score[me] = (score[me] || 0) + (TRIES + 1 - guesses.length);
       typed = '';
-      save({ for: { [me]: { ...mine, guesses, won, done, ts: Date.now() } }, score });
+      ctx.sound(won ? 'right' : done ? 'wrong' : 'send');
+      save({ for: { [me]: { ...mine, guesses, won, done, ts: Date.now() } }, score }, done);
     };
     const press = (k) => {
       if (!mine.word || mine.done) return;
@@ -164,10 +174,14 @@ export default {
       if (k === 'back') typed = typed.slice(0, -1);
       else if (/^[A-Z]$/.test(k) && typed.length < mine.word.length) typed += k;
       else return;
+      ctx.sound('key');
+      const go = el.querySelector('#wd-go');
+      if (go) go.disabled = typed.length !== mine.word.length;
       const row = el.querySelectorAll('.wd-grid')[0]?.children[mine.guesses.length];
       if (row) [...row.children].forEach((c, i) => { c.textContent = typed[i] || ''; c.classList.toggle('wd-typed', !!typed[i]); });
     };
 
+    el.querySelector('#wd-go')?.addEventListener('click', (e) => { e.stopPropagation(); press('enter'); });
     el.querySelector('.wd-keys')?.addEventListener('click', (e) => {
       const b = e.target.closest('[data-k]');
       if (b) press(b.dataset.k);
@@ -185,7 +199,7 @@ export default {
       e.preventDefault();
       const word = e.target.word.value.trim().toUpperCase().replace(/[^A-Z]/g, '');
       if (!WORD_RE.test(word)) return ctx.toast('Use 4 to 7 letters, A to Z only');
-      save({ for: { [them]: { ...blank(), word, hint: e.target.hint.value.trim(), ts: Date.now() } } });
+      save({ for: { [them]: { ...blank(), word, hint: e.target.hint.value.trim(), ts: Date.now() } } }, true);
     });
 
     return () => {

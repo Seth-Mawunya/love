@@ -8,6 +8,22 @@ export default {
   title: 'Would You Rather',
   emoji: '🤔',
   blurb: 'Pick, then see if you match',
+  stage: true, // your pick waits until you tap Send
+  sound: 'select',
+  status(s, me, them) {
+    if (!s) return 'Tap to play';
+    const other = me === 'a' ? 'b' : 'a';
+    const mine = s.picks?.[me];
+    const theirs = s.picks?.[other];
+    if (mine != null && theirs != null) return mine === theirs ? 'You matched! 💞' : 'Opposites attract 😄';
+    if (mine != null) return `Waiting for ${them}…`;
+    return theirs != null ? `${them} picked: your move ✨` : 'Your move ✨';
+  },
+  preview(s) {
+    const q = WOULD_YOU_RATHER[s.i] || WOULD_YOU_RATHER[0];
+    const e = (t) => String(t).replace(/&/g, '&amp;').replace(/</g, '&lt;');
+    return `<span class="mini mini--text"><small>Would you rather…</small>${e(q[0])}<small>or</small>${e(q[1])}</span>`;
+  },
   render(el, ctx) {
     let s = ctx.get();
     if (!s) {
@@ -54,7 +70,7 @@ export default {
         if (s.picks[me] !== null) return;
         const picks = { ...s.picks, [me]: +b.dataset.o };
         const done = picks.a !== null && picks.b !== null;
-        ctx.set({
+        ctx.play({
           ...s,
           picks,
           rounds: (s.rounds || 0) + (done ? 1 : 0),

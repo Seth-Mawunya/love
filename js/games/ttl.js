@@ -16,6 +16,13 @@ export default {
   title: 'Two Truths & a Lie',
   emoji: '🤥',
   blurb: 'Spot the lie, catch the bluff',
+  status(s, me, them) {
+    if (!s) return 'Tap to play';
+    const guesser = s.teller === 'a' ? 'b' : 'a';
+    if (s.phase === 'write') return s.teller === me ? 'Your move: write 2 truths & a lie ✨' : `${them} is writing… 🤫`;
+    if (s.phase === 'guess') return guesser === me ? 'Your move: spot the lie ✨' : `Waiting for ${them} to guess…`;
+    return s.guess === s.lie ? (guesser === me ? 'You caught the lie! 🕵️' : `${them} caught your lie 🕵️`) : guesser === me ? `${them} fooled you 😏` : `You fooled ${them} 😏`;
+  },
   render(el, ctx) {
     const s = ctx.get() || fresh();
     const me = ctx.me();
@@ -92,7 +99,7 @@ export default {
         const j = Math.floor(Math.random() * (i + 1));
         [list[i], list[j]] = [list[j], list[i]];
       }
-      ctx.set({ ...s, phase: 'guess', items: list.map((x) => x.t), lie: list.findIndex((x) => x.lie), guess: null });
+      ctx.set({ ...s, phase: 'guess', items: list.map((x) => x.t), lie: list.findIndex((x) => x.lie), guess: null }, { card: true });
     });
     el.querySelectorAll('[data-g]').forEach((b) =>
       b.addEventListener('click', () => {
@@ -100,7 +107,8 @@ export default {
         const score = { ...s.score };
         const winner = g === s.lie ? guesser : teller;
         score[winner] = (score[winner] || 0) + 1;
-        ctx.set({ ...s, phase: 'reveal', guess: g, score });
+        ctx.sound(g === s.lie ? 'right' : 'wrong');
+        ctx.set({ ...s, phase: 'reveal', guess: g, score }, { card: true });
       })
     );
     el.querySelector('#next')?.addEventListener('click', () => ctx.set(fresh(guesser, s.score)));

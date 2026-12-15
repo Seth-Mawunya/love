@@ -5,6 +5,7 @@ import { esc, toast, hearts, vibrate, chime, time } from './ui.js';
 import * as push from './push.js';
 import * as mailbox from './mailbox.js';
 import { ICONS } from './icons.js';
+import * as sfx from './sound.js';
 
 const BUZZ_TEXT = {
   love: ['💗', 'is thinking of you', 'You sent “thinking of you”'],
@@ -14,7 +15,9 @@ const BUZZ_TEXT = {
   morning: ['☀️', 'says good morning', 'You said good morning'],
   night: ['🌙', 'says good night, sweet dreams', 'You said good night'],
 };
-const KINDS = ['text', 'buzz', 'photo', 'voice'];
+const KINDS = ['text', 'buzz', 'photo', 'voice', 'game'];
+let gameInfo = () => null; // set by the games: what a game card shows right now
+export const setGameInfo = (fn) => { gameInfo = fn; };
 const REACT = '❤️';
 const DOUBLE_TAP_MS = 350;
 const GROUP_MS = 3 * 60000; // messages from the same person this close together sit in one group, like iMessage
@@ -116,7 +119,14 @@ function add(text, kind, extra = {}) {
 
 export function sendText(text) {
   add(text, 'text');
+  sfx.play('send');
   push.notifyPartner({ title: `💬 ${store.nameOf(store.me())}`, body: push.preview(text.slice(0, 200)), path: '#/chat' });
+}
+
+// A game card in the chat, like iMessage games. Only the newest card of each game is shown,
+// and it always shows the game as it is now, so the chat doesn't fill up with old moves.
+export function sendGameCard(gameId, title) {
+  add(title, 'game', { g: gameId });
 }
 
 export function sendBuzz(k) {
@@ -162,7 +172,7 @@ async function boxFlush() {
       q.push(m);
     }
     if (!q.length || link.isOnline()) return;
-    link.send({ t: 'chat', msgs: q.map(({ id, text, kind, ts, media: mid, dur }) => ({ id, text, kind, ts, media: mid, dur })) });
+    link.send({ t: 'chat', msgs: q.map(({ id, text, kind, ts, media: mid, dur, g }) => ({ id, text, kind, ts, media: mid, dur, g })) });
     const ids = new Set(q.map((m) => m.id));
     store.update((s) => s.messages.forEach((m) => { if (ids.has(m.id)) m.boxed = now; }));
   } finally {
@@ -204,7 +214,7 @@ async function flush() {
       const data = await media.get(m.media);
       if (data) media.sendPieces(link.send, m.media, data);
     }
-    link.send({ t: 'chat', msgs: q.map(({ id, text, kind, ts, media: mid, dur }) => ({ id, text, kind, ts, media: mid, dur })) });
+    link.send({ t: 'chat', msgs: q.map(({ id, text, kind, ts, media: mid, dur, g }) => ({ id, text, kind, ts, media: mid, dur, g })) });
   } finally {
     flushing = false;
   }
@@ -234,6 +244,7 @@ function receive(d) {
         st: 'got',
         ...(m.media ? { media: String(m.media) } : {}),
         ...(m.dur ? { dur: Math.min(600, +m.dur || 0) } : {}),
+        ...(m.g ? { g: String(m.g).slice(0, 12) } : {}),
       })
     );
     s.messages.sort((a, b) => a.ts - b.ts);
@@ -242,6 +253,7 @@ function receive(d) {
 
   const name = store.nameOf(them);
   const latest = incoming[incoming.length - 1];
+  if (incoming.every((m) => m.kind === 'game')) return; // the game plays its own sound and note
   const freshBuzz = incoming.find((m) => m.kind === 'buzz' && Date.now() - m.ts < 120000);
   if (freshBuzz) {
     const [emoji, words] = BUZZ_TEXT[freshBuzz.text] || BUZZ_TEXT.love;
@@ -250,7 +262,7 @@ function receive(d) {
     chime('buzz');
     toast(`${emoji} ${name} ${words}`, { onClick: () => api.go('#/chat') });
   } else {
-    chime('msg');
+    sfx.play('receive');
     vibrate(80);
     const label = latest.kind === 'photo' ? '📷 Photo' : latest.kind === 'voice' ? '🎤 Voice note' : latest.text.slice(0, 80);
     if (!onChat) toast(`💬 ${name}: ${label}`, { onClick: () => api.go('#/chat') });
@@ -279,6 +291,20 @@ function messageHtml(m, me, { tail, status }) {
   } else if (m.kind === 'photo') {
     cls = 'msg--photo';
     body = `<button type="button" class="msg__photo" data-open="${esc(m.media)}"><img data-media="${esc(m.media)}" alt="Photo from ${esc(store.nameOf(m.from))}"></button>`;
+  } else if (m.kind === 'game') {
+    const info = gameInfo(m.g);
+    cls = 'msg--game';
+    const who = mine ? 'You played' : `${esc(store.nameOf(m.from))} played`;
+    body = info
+      ? `<button type="button" class="gcard ${info.yours ? 'gcard--yours' : ''}" data-game="${esc(m.g)}">
+          <span class="gcard__art">${info.preview || `<span class="gcard__emoji">${info.emoji}</span>`}</span>
+          <span class="gcard__cap">
+            <strong>${info.emoji} ${esc(info.title)}</strong>
+            <span class="gcard__status">${esc(info.status)}</span>
+            <small>${who} · ${info.yours ? 'Tap to play' : 'Tap to open'}</small>
+          </span>
+        </button>`
+      : `<p class="msg__bubble">🎮 ${esc(m.text)}</p>`;
   } else if (m.kind === 'voice') {
     body = `<div class="msg__bubble msg__voice"><span>${ICONS.mic} ${fmtDur(m.dur || 0)}</span><audio controls preload="metadata" data-media="${esc(m.media)}"></audio></div>`;
   } else if (BIG_EMOJI.test((m.text || '').trim())) {
@@ -366,8 +392,11 @@ export function render(view) {
 
   const draw = () => {
     const me = store.me();
-    const msgs = store.get().messages.slice(-300);
-    const sig = msgs.map((m) => m.id + m.st + JSON.stringify(m.react || '')).join('|');
+    const all = store.get().messages.slice(-300);
+    const newestCard = {};
+    all.forEach((m, i) => { if (m.kind === 'game') newestCard[m.g] = i; });
+    const msgs = all.filter((m, i) => m.kind !== 'game' || newestCard[m.g] === i);
+    const sig = msgs.map((m) => m.id + m.st + JSON.stringify(m.react || '') + (m.kind === 'game' ? JSON.stringify(gameInfo(m.g)) : '')).join('|');
     if (sig === lastSig) return;
     lastSig = sig;
     if (!msgs.length) {
@@ -383,7 +412,7 @@ export function render(view) {
       if (!prev || dayLabel(prev.ts) !== dayLabel(m.ts) || m.ts - prev.ts > STAMP_MS) {
         html += `<li class="chat__day"><strong>${dayLabel(m.ts)}</strong> ${time(m.ts)}</li>`;
       }
-      const joined = next && next.from === m.from && next.kind !== 'buzz' && next.ts - m.ts < GROUP_MS && dayLabel(next.ts) === dayLabel(m.ts);
+      const joined = next && next.from === m.from && next.kind !== 'buzz' && next.kind !== 'game' && m.kind !== 'game' && next.ts - m.ts < GROUP_MS && dayLabel(next.ts) === dayLabel(m.ts);
       const status = i === lastMine ? (m.st === 'queued' ? 'Sent' : 'Delivered') : '';
       html += messageHtml(m, me, { tail: !joined, status });
     });
@@ -411,6 +440,12 @@ export function render(view) {
   let lastTap = { id: null, at: 0 };
   list.addEventListener('click', (e) => {
     if (e.target.closest('audio')) return;
+    const card = e.target.closest('[data-game]');
+    if (card) {
+      sfx.play('tap');
+      api.go('#/games/' + card.dataset.game);
+      return;
+    }
     const li = e.target.closest('li[data-id]');
     if (!li) return;
     const now = Date.now();

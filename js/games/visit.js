@@ -28,6 +28,13 @@ export default {
   title: 'Plan Our Visit',
   emoji: '✈️',
   blurb: 'This or that, then our Day 1 plan',
+  status(s, me, them) {
+    const other = me === 'a' ? 'b' : 'a';
+    const n = (r) => Object.keys(s?.picks?.[r]?.ans || {}).length;
+    if (n(me) < QS.length) return `Your move: ${QS.length - n(me)} questions left ✨`;
+    if (n(other) < QS.length) return `Waiting for ${them}: ${n(other)} of ${QS.length}`;
+    return 'Our Day 1 plan is ready 💞';
+  },
   merge(local, remote) {
     const lr = local.round || 1;
     const rr = remote.round || 1;
@@ -52,8 +59,11 @@ export default {
     const theirCount = answered(theirs);
     const next = QS.findIndex((_, i) => mine.ans[i] === undefined);
 
-    const savePick = (i, v) =>
-      ctx.set({ ...s, picks: { ...s.picks, [me]: { ans: { ...mine.ans, [i]: v }, ts: Date.now() } } });
+    const savePick = (i, v) => {
+      ctx.sound('select');
+      const ans = { ...mine.ans, [i]: v };
+      ctx.set({ ...s, picks: { ...s.picks, [me]: { ans, ts: Date.now() } } }, { card: Object.keys(ans).length === QS.length });
+    };
 
     if (next >= 0) {
       const [q, a, b] = QS[next];

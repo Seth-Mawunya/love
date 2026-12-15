@@ -10,6 +10,24 @@ export default {
   title: 'Rock Paper Scissors',
   emoji: '✊',
   blurb: 'Pick at the same time, then reveal',
+  stage: true, // your hand waits until you tap Send
+  sound: 'whoosh',
+  status(s, me, them) {
+    const other = me === 'a' ? 'b' : 'a';
+    const mine = s?.picks?.[me];
+    const theirs = s?.picks?.[other];
+    if (mine && theirs) {
+      if (mine === theirs) return 'Same hand: a draw 🤝';
+      return BEATS[mine] === theirs ? 'You won the round! 🎉' : `${them} won the round 😅`;
+    }
+    if (mine) return `Waiting for ${them}… 🤫`;
+    return theirs ? `${them} picked: your move ✨` : 'Your move ✨';
+  },
+  preview(s, me) {
+    const other = me === 'a' ? 'b' : 'a';
+    const both = s.picks?.[me] && s.picks?.[other];
+    return `<span class="mini mini--rps"><b>${s.picks?.[me] ? HANDS[s.picks[me]] : '❔'}</b><small>vs</small><b>${both ? HANDS[s.picks[other]] : s.picks?.[other] ? '🤫' : '❔'}</b></span>`;
+  },
   render(el, ctx) {
     const s = ctx.get() || fresh();
     const me = ctx.me();
@@ -50,7 +68,7 @@ export default {
           const winner = BEATS[picks.a] === picks.b ? 'a' : 'b';
           score[winner] = (score[winner] || 0) + 1;
         }
-        ctx.set({ ...s, picks, score });
+        ctx.play({ ...s, picks, score });
       })
     );
     el.querySelector('#next')?.addEventListener('click', () => ctx.set(fresh(s.score, s.round + 1)));

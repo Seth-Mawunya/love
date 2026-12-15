@@ -32,6 +32,11 @@ export default {
   title: 'Connect Four',
   emoji: '🔴',
   blurb: 'Drop discs, line up four',
+  stage: true, // your disc waits until you tap Send
+  sound: 'drop',
+  preview(s) {
+    return `<span class="mini mini--c4">${s.board.map((v, i) => `<i class="${v || ''} ${s.line?.includes(i) ? 'win' : ''}"></i>`).join('')}</span>`;
+  },
   render(el, ctx) {
     const s = ctx.get() || fresh();
     const me = ctx.me();
@@ -72,7 +77,7 @@ export default {
       const result = judge(board, idx);
       const score = { ...s.score };
       if (result && result.winner !== 'draw') score[result.winner] = (score[result.winner] || 0) + 1;
-      ctx.set({ ...s, board, turn: ctx.them(), winner: result?.winner || null, line: result?.line || null, score });
+      ctx.play({ ...s, board, turn: ctx.them(), winner: result?.winner || null, line: result?.line || null, score });
     });
 
     el.querySelector('#again').addEventListener('click', () => {

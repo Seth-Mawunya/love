@@ -20,6 +20,11 @@ export default {
   title: 'Truth or Dare',
   emoji: '🎯',
   blurb: 'Sweet, flirty, deep… or naughty',
+  status(s, me, them) {
+    if (!s) return 'Tap to play';
+    if (s.turn !== me) return s.kind ? `${them} is doing a ${s.kind}…` : `${them} is choosing…`;
+    return s.kind ? `Your ${s.kind} is waiting ✨` : 'Your move: truth or dare? ✨';
+  },
   merge(local, remote) {
     const base = (local.ts || 0) > (remote.ts || 0) ? local : remote;
     const unlock = {};
@@ -88,12 +93,13 @@ export default {
     el.querySelectorAll('[data-k]').forEach((b) =>
       b.addEventListener('click', () => {
         const kind = b.dataset.k;
-        ctx.set({ ...s, level: level.id, kind, i: pick(kind === 'truth' ? level.truths : level.dares) });
+        ctx.sound('select');
+        ctx.set({ ...s, level: level.id, kind, i: pick(kind === 'truth' ? level.truths : level.dares) }, { card: true });
       })
     );
     el.querySelector('#swap')?.addEventListener('click', () => ctx.set({ ...s, i: pick(deck, s.i) }));
     el.querySelector('#done')?.addEventListener('click', () =>
-      ctx.set({ ...s, turn: s.turn === 'a' ? 'b' : 'a', kind: null, i: null })
+      ctx.set({ ...s, turn: s.turn === 'a' ? 'b' : 'a', kind: null, i: null }, { card: true })
     );
     el.querySelector('#naughty').addEventListener('click', () => {
       const unlock = { ...s.unlock, [me]: { on: !myOn, ts: Date.now() } };

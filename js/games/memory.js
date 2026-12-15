@@ -60,6 +60,7 @@ export default {
       if (!b || b.disabled || !canPlay) return;
       const i = +b.dataset.i;
       const open = [...s.open, i];
+      ctx.sound('flip');
       if (open.length < 2) return ctx.set({ ...s, open });
 
       const [x, y] = open;
@@ -72,6 +73,7 @@ export default {
           const w = score.a > score.b ? 'a' : 'b';
           wins[w] = (wins[w] || 0) + 1;
         }
+        setTimeout(() => ctx.sound('right'), 120);
         return ctx.set({ ...s, matched, score, wins, open: [] }); // a match: go again
       }
       // Not a match: show both cards for a moment, then pass the turn.
@@ -80,7 +82,7 @@ export default {
       clearTimeout(hideTimer);
       const stamp = ctx.get().ts;
       hideTimer = setTimeout(() => {
-        if (ctx.get()?.ts === stamp) ctx.set({ ...shown, open: [], miss: false, turn: them });
+        if (ctx.get()?.ts === stamp) ctx.set({ ...shown, open: [], miss: false, turn: them }, { card: true });
       }, PEEK_MS);
     });
 

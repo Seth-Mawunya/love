@@ -5,6 +5,8 @@ import * as push from '../push.js';
 import * as chat from '../chat.js';
 import * as voice from '../voice.js';
 import { time } from '../ui.js';
+import * as sfx from '../sound.js';
+import { ICONS } from '../icons.js';
 import ttt from './ttt.js';
 import connect4 from './connect4.js';
 import draw from './draw.js';
@@ -23,6 +25,34 @@ const GAMES = [guess, ttl, wordle, tod, visit, memory, rps, ttt, connect4, draw,
 let api;
 let openId = null;
 let reopen = null;
+// A move you've made but not sent yet (like iMessage games): you can change it until you tap Send.
+const drafts = {};
+
+const myScore = (s) => (s?.score?.[store.me()] || 0);
+const theirScore = (s) => (s?.score?.[store.them()] || 0);
+
+// Win / lose / draw sounds when a round ends.
+function resultSound(before, after) {
+  if (myScore(after) > myScore(before)) return sfx.play('win');
+  if (theirScore(after) > theirScore(before)) return sfx.play('lose');
+  if (after?.winner === 'draw' && before?.winner !== 'draw') sfx.play('draw');
+}
+
+// Save and send a move for real.
+function commit(g, next, { card = false } = {}) {
+  const before = store.get().games[g.id] || null;
+  delete drafts[g.id];
+  next.ts = Date.now();
+  store.update((s) => { s.games[g.id] = next; });
+  link.send({ t: 'game', g: g.id, s: next, live: true });
+  if (card) {
+    sfx.play('send');
+    chat.sendGameCard(g.id, g.title);
+  }
+  setTimeout(() => resultSound(before, next), card ? 350 : 0);
+  if (openId === g.id) reopen?.();
+  push.notifyPartner({ title: `${g.emoji} ${store.nameOf(store.me())}`, body: `played ${g.title} — your turn!`, path: '#/games/' + g.id, game: g.id });
+}
 
 function ctxFor(g) {
   return {
@@ -36,16 +66,40 @@ function ctxFor(g) {
     send: link.send,
     on: link.on,
     isOpen: () => openId === g.id,
-    get: () => store.get().games[g.id] || null,
-    // Save the new game state here and send it to the other phone.
-    set(next) {
-      next.ts = Date.now();
-      store.update((s) => { s.games[g.id] = next; });
-      link.send({ t: 'game', g: g.id, s: next, live: true });
+    // The state to show: your unsent move if there is one, otherwise the saved game.
+    get: () => drafts[g.id]?.next || store.get().games[g.id] || null,
+    sound: sfx.play,
+    // Save the new game state here and send it to the other phone straight away.
+    // card: also post a game card in the chat (for a real move, like iMessage).
+    set: (next, opts) => commit(g, next, opts),
+    // A move that waits for Send (games with stage: true). Other games send it straight away, with a card.
+    play(next, soundName) {
+      sfx.play(soundName || g.sound || 'tap');
+      if (!g.stage) return commit(g, next, { card: true });
+      drafts[g.id] = { next };
       if (openId === g.id) reopen?.();
-      push.notifyPartner({ title: `${g.emoji} ${store.nameOf(store.me())}`, body: `played ${g.title} — your turn!`, path: '#/games/' + g.id, game: g.id });
     },
   };
+}
+
+// For the chat's game cards: what to show for a game right now.
+export function describe(id) {
+  const g = GAMES.find((x) => x.id === id);
+  if (!g) return null;
+  const s = store.get().games[id] || null;
+  const me = store.me();
+  const them = store.nameOf(store.them());
+  let status = g.status?.(s, me, them);
+  if (!status) {
+    if (!s) status = 'Tap to play';
+    else if (s.winner === 'draw') status = 'It’s a tie 🤝';
+    else if (s.winner) status = s.winner === me ? 'You won! 🎉' : `${them} won 🏆`;
+    else if (s.turn) status = s.turn === me ? 'Your move ✨' : `Waiting for ${them}…`;
+    else status = 'Tap to play';
+  }
+  let preview = '';
+  try { preview = (s && g.preview?.(s, me, store.emojiOf)) || ''; } catch { /* show the emoji instead */ }
+  return { emoji: g.emoji, title: g.title, status, yours: /your (move|turn)/i.test(status), preview };
 }
 
 const lastToast = {}; // one "your turn?" toast per game per minute, so drawing doesn't spam
@@ -62,7 +116,14 @@ export function init(appApi) {
       next = g.merge(local, d.s);
       if (JSON.stringify(next) === JSON.stringify(local)) return;
     } else if (local && (local.ts || 0) >= (d.s.ts || 0)) return; // ours is the same or newer
+    const before = local || null;
     store.update((s) => { s.games[g.id] = next; });
+    delete drafts[g.id]; // the game moved on: an unsent move no longer fits
+    if (d.live) {
+      if (openId === g.id) sfx.play('receive');
+      else sfx.play('turn');
+      setTimeout(() => resultSound(before, next), 300);
+    }
     if (openId === g.id) reopen?.();
     else if (d.live && Date.now() - (lastToast[g.id] || 0) > 60000) {
       lastToast[g.id] = Date.now();
@@ -75,6 +136,7 @@ export function init(appApi) {
     Object.entries(store.get().games).forEach(([id, s]) => link.send({ t: 'game', g: id, s }));
   });
   GAMES.forEach((g) => g.init?.(ctxFor(g)));
+  chat.setGameInfo(describe);
 }
 
 export function render(view, arg) {
@@ -90,6 +152,11 @@ export function render(view, arg) {
     </div>
     <p class="game-sub" id="game-away"></p>
     <section class="card" id="game-box"></section>
+    <div class="sendbar" id="sendbar" hidden>
+      <button class="btn btn--ghost" type="button" id="undo-move">Undo</button>
+      <p class="sendbar__text">Happy with it?<small>Tap somewhere else to change your move</small></p>
+      <button class="sendbar__send" type="button" id="send-move" aria-label="Send your move">${ICONS.up}<span>Send</span></button>
+    </div>
     <section class="card gchat" aria-label="Chat while you play">
       <ol class="gchat__list" id="gchat-list"></ol>
       <form class="gchat__form" id="gchat-form">
@@ -113,10 +180,10 @@ export function render(view, arg) {
   const list = view.querySelector('#gchat-list');
   const drawChat = () => {
     const me = store.me();
-    const msgs = store.get().messages.slice(-4);
+    const msgs = store.get().messages.filter((m) => m.kind !== 'game').slice(-4);
     list.innerHTML = msgs.length
       ? msgs.map((m) => {
-          const what = m.kind === 'photo' ? '📷 Photo' : m.kind === 'voice' ? '🎤 Voice note' : m.kind === 'buzz' ? '💗 Buzz' : m.text;
+          const what = m.kind === 'photo' ? '📷 Photo' : m.kind === 'voice' ? '🎤 Voice note' : m.kind === 'buzz' ? '💗 Buzz' : m.kind === 'game' ? `🎮 ${m.text}` : m.text;
           return `<li class="msg ${m.from === me ? 'msg--me' : ''}"><p class="msg__bubble">${esc(what)}</p><span class="msg__meta">${time(m.ts)}</span></li>`;
         }).join('')
       : `<li class="gchat__empty">Talk while you play: send a message here or tap 📞 Talk.</li>`;
@@ -136,10 +203,45 @@ export function render(view, arg) {
     // Turn games just work (moves arrive later), so only live games mention it, and only once it's clear.
     away.textContent = g.live && link.getPresence() === 'away' ? `Best when ${store.nameOf(store.them())} is here too 💞` : '';
   };
+  const sendbar = view.querySelector('#sendbar');
+  const sig = (b) => [...b.attributes].filter((a) => a.name.startsWith('data-')).map((a) => `${a.name}=${a.value}`).join('&');
   const paint = () => {
     cleanup?.();
     cleanup = g.render(box, ctx) || null;
+    const drafting = !!drafts[g.id];
+    sendbar.hidden = !drafting;
+    box.classList.toggle('game-box--draft', drafting);
+    if (drafting) {
+      // Let them tap another spot to change their mind.
+      box.querySelectorAll('button[disabled]').forEach((b) => { if (sig(b)) b.disabled = false; });
+      const st = box.querySelector('.game-status');
+      if (st) st.textContent = 'Your move is ready: tap Send ↑';
+    }
   };
+  // While a move waits, tapping the board changes it instead of playing a second move.
+  box.addEventListener('click', (e) => {
+    if (!drafts[g.id]) return;
+    const b = e.target.closest('button');
+    if (!b || !box.contains(b)) return;
+    const key = sig(b);
+    if (!key) return; // Restart and similar buttons work as usual
+    e.stopPropagation();
+    e.preventDefault();
+    delete drafts[g.id];
+    paint();
+    const again = [...box.querySelectorAll('button')].find((x) => sig(x) === key && !x.disabled);
+    if (again) again.click();
+    else sfx.play('undo');
+  }, true);
+  view.querySelector('#undo-move').addEventListener('click', () => {
+    delete drafts[g.id];
+    sfx.play('undo');
+    paint();
+  });
+  view.querySelector('#send-move').addEventListener('click', () => {
+    const d = drafts[g.id];
+    if (d) commit(g, d.next, { card: true });
+  });
 
   openId = g.id;
   reopen = paint;

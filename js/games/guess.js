@@ -58,6 +58,13 @@ export default {
   title: 'Draw & Guess',
   emoji: '🖍️',
   blurb: 'Draw a secret word, guess theirs',
+  status(s, me, them) {
+    if (!s) return 'Tap to play';
+    const drawer = s.drawer;
+    if (s.phase === 'pick') return drawer === me ? 'Your move: pick something to draw ✨' : `${them} is picking a word…`;
+    if (s.phase === 'draw') return drawer === me ? `${them} is guessing your drawing…` : `Your move: guess ${them}’s drawing ✨`;
+    return s.solved ? 'Guessed it! 🎉' : 'Nobody got it 😅';
+  },
   merge(local, remote) {
     const lr = local.round || 1;
     const rr = remote.round || 1;
@@ -120,7 +127,7 @@ export default {
         const word = String(w).trim().slice(0, 30);
         if (!norm(word)) return;
         choices = threeWords();
-        ctx.set({ ...s, phase: 'draw', word, strokes: [], guesses: [], solved: false });
+        ctx.set({ ...s, phase: 'draw', word, strokes: [], guesses: [], solved: false }, { card: true });
       };
       const words = el.querySelector('.dg-words');
       const showWords = () => {
@@ -311,8 +318,10 @@ export default {
       const guesses = [...(cur.guesses || []), { id: me + Date.now().toString(36), by: me, text, ok, ts: Date.now() }];
       if (ok) {
         const score = { ...cur.score, [guesser]: (cur.score?.[guesser] || 0) + 1, [drawer]: (cur.score?.[drawer] || 0) + 1 };
-        ctx.set({ ...cur, guesses, phase: 'reveal', solved: true, score });
+        ctx.sound('right');
+        ctx.set({ ...cur, guesses, phase: 'reveal', solved: true, score }, { card: true });
       } else {
+        ctx.sound('wrong');
         ctx.set({ ...cur, guesses });
         ctx.toast(`Not “${text}”, try again!`, { ms: 1800 });
       }

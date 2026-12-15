@@ -23,6 +23,11 @@ export default {
   title: 'Tic-Tac-Toe',
   emoji: '⭕',
   blurb: 'Three in a row, with your emojis',
+  stage: true, // your mark waits until you tap Send
+  sound: 'mark',
+  preview(s, me, emoji) {
+    return `<span class="mini mini--ttt">${s.board.map((v, i) => `<i class="${s.line?.includes(i) ? 'win' : ''}">${v ? emoji(v) : ''}</i>`).join('')}</span>`;
+  },
   render(el, ctx) {
     const s = ctx.get() || fresh();
     const me = ctx.me();
@@ -59,7 +64,7 @@ export default {
       const result = judge(board);
       const score = { ...s.score };
       if (result && result.winner !== 'draw') score[result.winner] = (score[result.winner] || 0) + 1;
-      ctx.set({ ...s, board, turn: ctx.them(), winner: result?.winner || null, line: result?.line || null, score });
+      ctx.play({ ...s, board, turn: ctx.them(), winner: result?.winner || null, line: result?.line || null, score });
     });
 
     el.querySelector('#again').addEventListener('click', () => {

@@ -164,8 +164,8 @@ body::before {
 .buzz:hover .buzz__emoji, .buzz:active .buzz__emoji { transform: scale(1.2) rotate(-8deg); }
 .input:focus { border-color: color-mix(in srgb, var(--c-primary) 55%, transparent); box-shadow: 0 0 0 4px color-mix(in srgb, var(--c-primary) 16%, transparent); outline: none; }
 
-/* game tiles and the points board: lifted glass; the icon pops and tilts in 3D when pressed */
-.action, .points__who {
+/* game tiles: lifted glass; the icon pops and tilts in 3D when pressed */
+.action {
   background: var(--glass);
   border: 1px solid var(--edge);
   box-shadow: var(--depth);
@@ -174,9 +174,6 @@ body::before {
 .action:active { transform: perspective(700px) rotateX(6deg) scale(0.96); box-shadow: var(--depth-hi); }
 .action__icon { display: inline-block; filter: drop-shadow(0 6px 10px rgba(0, 0, 0, 0.25)); transition: transform 0.45s var(--ease-spring); }
 .action:hover .action__icon, .action:active .action__icon { transform: translateY(-3px) scale(1.15) rotate(-6deg); }
-.points__who { border-radius: 20px; }
-.points__who strong { background: var(--grad); -webkit-background-clip: text; background-clip: text; color: transparent; }
-.points__who--top { box-shadow: 0 0 0 2px #f2b705 inset, 0 14px 30px -14px rgba(242, 183, 5, 0.7); }
 
 .prompt-card, .code-display {
   background: radial-gradient(80% 120% at 0% 0%, color-mix(in srgb, var(--c-primary) 26%, transparent), transparent 70%), var(--grad-soft), var(--glass-strong);

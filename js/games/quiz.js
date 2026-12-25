@@ -1,11 +1,14 @@
 import { QUIZ_QUESTIONS } from './decks.js';
 import { pick, scoreline } from './shared.js';
 
+let question = null; // the one you're looking at: it stays until you ask it or roll another
+
 const fresh = () => ({ phase: 'ask', asker: 'a', q: '', ans: '', guess: '', score: { a: 0, b: 0 } });
 
 export default {
   id: 'quiz',
   title: 'How Well Do You Know Me?',
+  short: 'Know Me?',
   emoji: '💭',
   blurb: 'Guess each other’s answers',
   rounds: 'solo', // points for a right guess, no forfeit
@@ -28,18 +31,18 @@ export default {
 
     if (s.phase === 'ask') {
       if (asker === me) {
-        const q = QUIZ_QUESTIONS[pick(QUIZ_QUESTIONS)];
+        question ??= QUIZ_QUESTIONS[pick(QUIZ_QUESTIONS)];
         body = `
           <p class="game-status">Ask ${guesserName} about you</p>
           <form class="stack" id="ask-form">
-            <label class="field">
-              <span class="field__label">Question</span>
-              <input class="input" name="q" value="${esc(q)}" maxlength="140" required>
-            </label>
-            <button class="btn btn--ghost" type="button" id="reroll">🎲 Another question</button>
+            <div class="prompt-card ask-card">
+              <label class="sr-only" for="ask-q">Question (you can change it)</label>
+              <textarea id="ask-q" name="q" rows="2" maxlength="140" required>${esc(question)}</textarea>
+              <button class="ask-card__roll" type="button" id="reroll">🎲 Another one</button>
+            </div>
             <label class="field">
               <span class="field__label">Your secret answer</span>
-              <input class="input" name="ans" maxlength="140" required autocomplete="off" placeholder="Only you see this for now">
+              <input class="input" name="ans" maxlength="140" required autocomplete="off" placeholder="${guesserName} has to guess this">
             </label>
             <button class="btn btn--primary btn--block" type="submit">Ask ${guesserName}</button>
           </form>`;
@@ -79,16 +82,19 @@ export default {
         }`;
     }
 
-    el.innerHTML = `${scoreline(ctx, s.score)}${body}`;
+    const last = s.phase === 'ask' && s.last;
+    const recap = last ? `<p class="recap ${last.ok ? 'recap--yes' : 'recap--no'}">${last.ok ? '✅' : '😅'} <span><strong>${esc(last.q)}</strong> ${esc(ctx.name(last.by))} ${last.ok ? 'got it' : 'missed it'}: ${esc(last.ans)}</span></p>` : '';
+    el.innerHTML = `${scoreline(ctx, s.score, { turn: s.phase === 'guess' ? guesser : asker })}${recap}${body}`;
 
     const askForm = el.querySelector('#ask-form');
     if (askForm) {
       el.querySelector('#reroll').addEventListener('click', () => {
-        askForm.q.value = QUIZ_QUESTIONS[pick(QUIZ_QUESTIONS, QUIZ_QUESTIONS.indexOf(askForm.q.value))];
+        askForm.q.value = question = QUIZ_QUESTIONS[pick(QUIZ_QUESTIONS, QUIZ_QUESTIONS.indexOf(askForm.q.value))];
       });
       askForm.addEventListener('submit', (e) => {
         e.preventDefault();
-        ctx.set({ ...s, phase: 'guess', q: askForm.q.value.trim(), ans: askForm.ans.value.trim(), guess: '' }, { card: true });
+        question = null;
+        ctx.set({ ...s, last: null, phase: 'guess', q: askForm.q.value.trim(), ans: askForm.ans.value.trim(), guess: '' }, { card: true });
       });
     }
     el.querySelector('#guess-form')?.addEventListener('submit', (e) => {
@@ -100,7 +106,7 @@ export default {
         const score = { ...s.score };
         if (b.dataset.right === '1') score[guesser] = (score[guesser] || 0) + 1;
         ctx.sound(b.dataset.right === '1' ? 'right' : 'wrong');
-        ctx.set({ phase: 'ask', asker: guesser, q: '', ans: '', guess: '', score }, { card: true });
+        ctx.set({ phase: 'ask', asker: guesser, q: '', ans: '', guess: '', score, last: { q: s.q, ans: s.ans, by: guesser, ok: b.dataset.right === '1' } }, { card: true });
       })
     );
   },

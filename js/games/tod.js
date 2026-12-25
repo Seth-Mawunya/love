@@ -1,7 +1,7 @@
 import {
   TRUTHS, DARES, FLIRTY_TRUTHS, FLIRTY_DARES, DEEP_TRUTHS, DEEP_DARES, NAUGHTY_TRUTHS, NAUGHTY_DARES,
 } from './decks.js';
-import { pick } from './shared.js';
+import { deal } from './shared.js';
 
 // Four levels. Naughty is for two adults: it only unlocks once you've BOTH switched it on, and either of you
 // can switch it off again at any time (which drops the game back to Flirty).
@@ -50,30 +50,37 @@ export default {
     const myOn = !!s.unlock?.[me]?.on;
     const theirOn = !!s.unlock?.[them]?.on;
 
+    const draw = (kind, avoid) => {
+      const key = level.id + kind[0];
+      const d = deal(kind === 'truth' ? level.truths : level.dares, [...(s.seen?.[key] || []), ...(avoid ?? [])]);
+      return { kind, i: d.i, seen: { ...s.seen, [key]: d.seen } };
+    };
+    const fresh = s.kind && ctx.prev() && (ctx.prev().i !== s.i || ctx.prev().kind !== s.kind);
+
     const levels = `
       <div class="level-row" role="group" aria-label="Level">
         ${LEVELS.map((l) => {
           const locked = l.id === 'naughty' && !naughtyOk;
-          return `<button type="button" class="theme-chip" data-level="${l.id}" aria-pressed="${l.id === level.id}" ${locked || s.kind ? 'disabled' : ''}>${l.label}${locked ? ' 🔒' : ''}</button>`;
+          return `<button type="button" class="level" data-level="${l.id}" aria-pressed="${l.id === level.id}" ${locked || s.kind ? 'disabled' : ''}><b aria-hidden="true">${locked ? '🔒' : l.label.split(' ')[0]}</b>${l.label.split(' ')[1]}</button>`;
         }).join('')}
       </div>`;
 
     let body;
     if (!s.kind) {
       body = mine
-        ? `<p class="prompt-card">Your turn! Truth or dare?</p>
-           <div class="choice-row">
-             <button class="choice" type="button" data-k="truth">🫣 Truth</button>
-             <button class="choice" type="button" data-k="dare">🔥 Dare</button>
+        ? `<p class="game-status">Your turn, ${esc(ctx.name(me))}!</p>
+           <div class="tod-pick">
+             <button class="tod-card tod-card--truth" type="button" data-k="truth"><b aria-hidden="true">🫣</b>Truth</button>
+             <button class="tod-card tod-card--dare" type="button" data-k="dare"><b aria-hidden="true">🔥</b>Dare</button>
            </div>`
         : `<p class="prompt-card">${esc(ctx.emoji(s.turn))} ${who} is choosing truth or dare…</p>`;
     } else {
       body = `
-        <p class="game-status">${who} picked ${s.kind === 'truth' ? '🫣 Truth' : '🔥 Dare'} · ${level.label}</p>
-        <p class="prompt-card ${level.id === 'naughty' ? 'prompt-card--hot' : ''}">${esc(deck[s.i] || deck[0])}</p>
+        <p class="game-status">${mine ? 'You picked' : `${who} picked`} ${s.kind === 'truth' ? '🫣 Truth' : '🔥 Dare'} · ${level.label}</p>
+        <p class="prompt-card tod-show ${fresh ? 'deal' : ''} ${level.id === 'naughty' ? 'prompt-card--hot' : ''}">${esc(deck[s.i] || deck[0])}</p>
         <div class="btn-row">
           ${mine ? '<button class="btn" type="button" id="swap">🙈 Another one</button>' : ''}
-          <button class="btn btn--primary" type="button" id="done">Done: next turn</button>
+          <button class="btn btn--primary" type="button" id="done">${mine ? 'Done ✓' : `${who} did it ✓`}</button>
         </div>`;
     }
 
@@ -94,10 +101,10 @@ export default {
       b.addEventListener('click', () => {
         const kind = b.dataset.k;
         ctx.sound('select');
-        ctx.set({ ...s, level: level.id, kind, i: pick(kind === 'truth' ? level.truths : level.dares) }, { card: true });
+        ctx.set({ ...s, level: level.id, ...draw(kind) }, { card: true });
       })
     );
-    el.querySelector('#swap')?.addEventListener('click', () => ctx.set({ ...s, i: pick(deck, s.i) }));
+    el.querySelector('#swap')?.addEventListener('click', () => ctx.set({ ...s, ...draw(s.kind, [s.i]) }));
     el.querySelector('#done')?.addEventListener('click', () =>
       ctx.set({ ...s, turn: s.turn === 'a' ? 'b' : 'a', kind: null, i: null }, { card: true })
     );

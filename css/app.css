@@ -734,53 +734,6 @@ details.card.more[open] { gap: var(--space-3); }
 .game-grid { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-3); }
 .game-status { text-align: center; font-weight: 800; font-size: var(--fs-l); min-height: 1.5em; }
 .game-sub { text-align: center; color: var(--c-muted); font-size: var(--fs-s); }
-.scoreline { display: flex; justify-content: center; gap: var(--space-4); font-weight: 800; }
-.scoreline .a { color: var(--c-a); }
-.scoreline .b { color: var(--c-b); }
-
-.ttt {
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  grid-template-rows: repeat(3, 1fr);
-  gap: var(--space-2);
-  width: min(100%, 340px);
-  margin: 0 auto;
-  aspect-ratio: 1;
-}
-.ttt button {
-  border-radius: var(--radius-m);
-  border: 1px solid var(--c-border);
-  background: var(--c-surface);
-  font-size: var(--fs-emoji);
-  cursor: pointer;
-  box-shadow: var(--shadow);
-}
-.ttt button:disabled { cursor: default; }
-.ttt button.win { background: var(--c-primary-soft); border-color: var(--c-primary); }
-
-.c4 {
-  display: grid;
-  grid-template-columns: repeat(7, 1fr);
-  gap: var(--space-1);
-  padding: var(--space-2);
-  border-radius: var(--radius-m);
-  background: var(--c-primary);
-  width: min(100%, 420px);
-  margin: 0 auto;
-}
-.c4 button {
-  aspect-ratio: 1;
-  border-radius: 50%;
-  border: 0;
-  background: var(--c-bg);
-  cursor: pointer;
-  padding: 0;
-}
-.c4 button:disabled { cursor: default; }
-.c4 .a { background: var(--c-a); }
-.c4 .b { background: var(--c-b); }
-.c4 .win { box-shadow: inset 0 0 0 4px var(--c-surface); }
-
 .draw-wrap { position: relative; width: 100%; aspect-ratio: 1; max-width: 480px; margin: 0 auto; }
 .draw-canvas {
   width: 100%; height: 100%;
@@ -790,15 +743,6 @@ details.card.more[open] { gap: var(--space-3); }
   touch-action: none;
   display: block;
 }
-.swatches { display: flex; flex-wrap: wrap; gap: var(--space-2); justify-content: center; }
-.swatch {
-  width: 36px; height: 36px; border-radius: 50%;
-  border: 3px solid var(--c-surface);
-  box-shadow: 0 0 0 1px var(--c-border);
-  cursor: pointer;
-}
-.swatch[aria-pressed="true"] { box-shadow: 0 0 0 3px var(--c-primary); }
-
 .prompt-card {
   text-align: center;
   font-size: var(--fs-l);
@@ -822,7 +766,6 @@ details.card.more[open] { gap: var(--space-3); }
 }
 .choice[aria-pressed="true"] { border-color: var(--c-primary); background: var(--c-primary-soft); }
 .choice:disabled { cursor: default; }
-.choice__who { display: block; font-size: var(--fs-xl); margin-top: var(--space-1); min-height: 1.4em; }
 .reveal { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-3); }
 .reveal > div { padding: var(--space-3); border-radius: var(--radius-m); background: var(--c-surface-2); }
 .reveal .label { font-size: var(--fs-xs); color: var(--c-muted); font-weight: 700; }
@@ -938,37 +881,6 @@ dialog.photo-view::backdrop { background: var(--c-overlay); }
 dialog.photo-view img { max-width: 94vw; max-height: 80dvh; border-radius: var(--radius-m); }
 
 /* ---------- more games ---------- */
-.rps { display: grid; grid-template-columns: repeat(3, 1fr); gap: var(--space-3); }
-.rps button {
-  aspect-ratio: 1;
-  border-radius: var(--radius-l);
-  border: 2px solid var(--c-border);
-  background: var(--c-surface);
-  font-size: var(--fs-emoji);
-  cursor: pointer;
-  box-shadow: var(--shadow);
-}
-.rps button[aria-pressed="true"] { border-color: var(--c-primary); background: var(--c-primary-soft); }
-.rps button:disabled { cursor: default; }
-.rps-face { display: flex; justify-content: center; align-items: center; gap: var(--space-5); font-size: var(--fs-emoji); }
-.rps-face small { display: block; font-size: var(--fs-xs); color: var(--c-muted); font-weight: 700; text-align: center; }
-
-.mem { display: grid; grid-template-columns: repeat(4, 1fr); gap: var(--space-2); width: min(100%, 380px); margin: 0 auto; }
-.mem button {
-  aspect-ratio: 1;
-  border-radius: var(--radius-m);
-  border: 0;
-  background: var(--c-primary);
-  color: var(--c-on-primary);
-  font-size: var(--fs-xl);
-  cursor: pointer;
-  box-shadow: var(--shadow);
-  transition: transform 0.2s ease, background-color 0.2s ease;
-}
-.mem button.up { background: var(--c-surface); }
-.mem button.done { background: var(--c-primary-soft); opacity: 0.7; }
-.mem button:disabled { cursor: default; }
-
 /* ---------- update bar ---------- */
 .update-bar {
   position: fixed;
@@ -1016,9 +928,6 @@ dialog.photo-view img { max-width: 94vw; max-height: 80dvh; border-radius: var(-
 .wd-key:active { transform: scale(0.94); }
 .wd-input { text-transform: uppercase; letter-spacing: 0.2em; font-weight: 800; }
 /* Two Truths & a Lie */
-.ttl-row { display: flex; gap: var(--space-2); align-items: flex-end; }
-.ttl-row .field { flex: 1; }
-.ttl-lie { display: flex; align-items: center; gap: var(--space-1); min-height: var(--tap); font-size: var(--fs-s); font-weight: 700; white-space: nowrap; cursor: pointer; }
 .ttl-list { display: flex; flex-direction: column; gap: var(--space-2); margin: 0; }
 .ttl-list--plain { padding-left: var(--space-5); }
 .ttl-list--plain li { padding: var(--space-2) 0; }
@@ -1027,9 +936,6 @@ dialog.photo-view img { max-width: 94vw; max-height: 80dvh; border-radius: var(-
 .ttl-lie-item span { color: var(--c-danger) !important; }
 .ttl-true-item span { color: var(--c-ok) !important; }
 .ttl-mine-lie small { color: var(--c-muted); }
-/* Truth or Dare levels */
-.level-row { display: flex; flex-wrap: wrap; gap: var(--space-2); justify-content: center; }
-.level-row .theme-chip:disabled { opacity: 0.55; cursor: not-allowed; }
 .prompt-card--hot { background: linear-gradient(135deg, #b0124d, #e8541c); color: #fff; border-color: transparent; }
 /* Plan Our Visit */
 .visit-bar { height: 8px; border-radius: var(--radius-pill); background: var(--c-surface-2); overflow: hidden; }
@@ -1046,8 +952,6 @@ dialog.photo-view img { max-width: 94vw; max-height: 80dvh; border-radius: var(-
 .visit-q { font-size: var(--fs-xs); font-weight: 800; color: var(--c-muted); text-transform: uppercase; letter-spacing: 0.04em; }
 .visit-tag { font-size: var(--fs-xs); color: var(--c-muted); }
 /* Draw & Guess */
-.dg-words { display: grid; grid-template-columns: repeat(3, 1fr); gap: var(--space-2); }
-.dg-words .choice { text-transform: capitalize; }
 .dg-miss { display: inline-block; padding: 0 var(--space-2); border-radius: var(--radius-pill); background: var(--c-surface-2); text-decoration: line-through; }
 
 /* ---------- iMessage-style games ---------- */
@@ -1168,15 +1072,6 @@ dialog.photo-view img { max-width: 94vw; max-height: 80dvh; border-radius: var(-
 .forfeit small, .forfeit__done { color: var(--c-muted); font-size: var(--fs-xs); }
 .forfeit__tag { font-size: var(--fs-xs); font-weight: 800; text-transform: uppercase; letter-spacing: 0.04em; color: #e5242b; }
 
-/* love points on the games list */
-.points__row { display: flex; align-items: center; justify-content: center; gap: var(--space-3); margin: var(--space-2) 0; }
-.points__who { display: flex; flex-direction: column; align-items: center; min-width: 96px; padding: var(--space-2); border-radius: 16px; background: var(--c-surface-2); }
-.points__who strong { font-size: 2rem; line-height: 1.1; }
-.points__who small { color: var(--c-muted); }
-.points__who--top { box-shadow: 0 0 0 2px #f2b705 inset; }
-.points__who--top::before { content: '👑'; font-size: 1.1rem; margin-bottom: -4px; }
-.points__emoji { font-size: 1.5rem; }
-.points__vs { font-weight: 800; color: var(--c-muted); }
 .owed { list-style: none; margin: var(--space-2) 0 0; padding: 0; display: grid; gap: 6px; }
 .owed__item { display: flex; align-items: center; gap: var(--space-2); justify-content: space-between; padding: 8px 10px; border-radius: 12px; background: var(--c-surface-2); font-size: var(--fs-s); }
 
@@ -1195,14 +1090,6 @@ dialog.photo-view img { max-width: 94vw; max-height: 80dvh; border-radius: var(-
 .btn--small { min-height: 36px; padding: var(--space-1) var(--space-3); font-size: var(--fs-s); flex: none; }
 .btn--end { background: var(--c-danger); border-color: var(--c-danger); color: #fff; }
 .btn--end:hover { background: var(--c-danger); filter: brightness(0.92); }
-
-/* chat under a game */
-.gchat { gap: var(--space-2); }
-.gchat__list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--space-1); }
-.gchat__list .msg { max-width: 90%; }
-.gchat__empty { color: var(--c-muted); font-size: var(--fs-s); text-align: center; }
-.gchat__form { display: flex; gap: var(--space-2); }
-.gchat__form .input { flex: 1; min-width: 0; border-radius: var(--radius-pill); }
 
 /* ---------- toasts & hearts ---------- */
 #toasts {

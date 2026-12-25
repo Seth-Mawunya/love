@@ -86,24 +86,30 @@ export function taskWeek() {
 
 const randomForfeit = () => FORFEITS[Math.floor(Math.random() * FORFEITS.length)];
 
+// Ids and a forfeit both phones come up with on their own, for a round that ended on both at once.
+const sharedId = (g, ts) => { let n = 0; return () => `${g.slice(0, 6)}-${ts.toString(36)}-${n++}`; };
+const sharedForfeit = (ts) => FORFEITS[Math.floor(ts / 7) % FORFEITS.length];
+
 // A round just ended in a move made on this phone: give out points and a forfeit for the loser.
 // winner: 'a' | 'b' | 'draw' | 'both'. gaveUp: the role that gave up half-way, if any.
 // mode: 'duel' (the loser gets a forfeit), 'solo' (points only: quiz, Word Duel), 'team' (Draw & Guess).
-export function roundOver(g, ts, winner, { gaveUp = null, mode = 'duel' } = {}) {
+export function roundOver(g, ts, winner, { gaveUp = null, mode = 'duel', shared = false } = {}) {
+  const id = shared ? sharedId(g, ts) : uid;
   const both = winner === 'both';
   const items = [];
   if (winner === 'draw') {
-    ['a', 'b'].forEach((who) => items.push({ id: uid(), ts, g, who, kind: 'draw', pts: DRAW }));
+    ['a', 'b'].forEach((who) => items.push({ id: id(), ts, g, who, kind: 'draw', pts: DRAW }));
   } else if (both) {
     // Teamwork rounds (Draw & Guess): you both score, nobody loses.
-    ['a', 'b'].forEach((who) => items.push({ id: uid(), ts, g, who, kind: 'win', pts: WIN / 2 }));
+    ['a', 'b'].forEach((who) => items.push({ id: id(), ts, g, who, kind: 'win', pts: WIN / 2 }));
   } else if (winner) {
     const loser = winner === 'a' ? 'b' : 'a';
-    items.push({ id: uid(), ts, g, who: winner, kind: 'win', pts: WIN });
-    if (gaveUp) items.push({ id: uid(), ts, g, who: gaveUp, kind: 'giveup', pts: -GIVE_UP });
-    if (mode === 'duel') items.push({ id: uid(), ts, g, who: loser, kind: 'forfeit', pts: 0, text: randomForfeit(), done: false });
+    items.push({ id: id(), ts, g, who: winner, kind: 'win', pts: WIN });
+    if (gaveUp) items.push({ id: id(), ts, g, who: gaveUp, kind: 'giveup', pts: -GIVE_UP });
+    if (mode === 'duel') items.push({ id: id(), ts, g, who: loser, kind: 'forfeit', pts: 0, text: shared ? sharedForfeit(ts) : randomForfeit(), done: false });
   }
-  record(items);
+  const have = new Set((store.get().ledger || []).map((x) => x.id));
+  record(items.filter((x) => !have.has(x.id)));
 }
 
 export function markDone(id) {

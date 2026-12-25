@@ -1,7 +1,8 @@
-import { scoreline } from './shared.js';
+import { scoreline, foot } from './shared.js';
 
 const FACES = ['💖', '🌹', '🍓', '🧸', '🌙', '🍫', '🦋', '💍'];
-const PEEK_MS = 1100;
+const PEEK_MS = 1400;
+const STUCK_MS = 4000; // the phone that flipped them was closed before it could turn the cards back
 
 function shuffled() {
   const cards = [...FACES, ...FACES];
@@ -17,6 +18,7 @@ const fresh = (starter = 'a', score = { a: 0, b: 0 }, wins = { a: 0, b: 0 }) => 
 });
 
 let hideTimer = null;
+let first = null; // the shuffled cards before anyone has moved: the same ones until the game starts
 
 export default {
   id: 'memory',
@@ -24,13 +26,20 @@ export default {
   emoji: '🃏',
   blurb: 'Find the pairs, take turns',
   scoreKey: 'wins', // score counts pairs; round wins are in wins
+  status(s, me, them) {
+    if (!s) return 'Tap to play';
+    const a = s.score?.a || 0;
+    const b = s.score?.b || 0;
+    if (s.matched.every(Boolean)) return a === b ? 'It’s a tie 🤝' : (a > b ? 'a' : 'b') === me ? 'You found the most pairs 🎉' : `${them} won 🏆`;
+    return (s.turn === me) !== !!s.miss ? 'Your move: flip two cards ✨' : `Waiting for ${them}…`;
+  },
   render(el, ctx) {
-    const s = ctx.get() || fresh();
+    const s = ctx.get() || (first ||= fresh());
+    if (ctx.get()) first = null;
+    const prev = ctx.prev();
     const me = ctx.me();
-    const them = ctx.them();
     const esc = ctx.esc;
-    const pairsLeft = s.matched.filter((x) => !x).length / 2;
-    const done = pairsLeft === 0;
+    const done = s.matched.every(Boolean);
     const canPlay = !done && !s.miss && s.turn === me && s.open.length < 2;
 
     let status;
@@ -38,23 +47,39 @@ export default {
       const a = s.score.a || 0;
       const b = s.score.b || 0;
       status = a === b ? 'It’s a tie! 🤝' : (a > b ? 'a' : 'b') === me ? 'You found the most pairs! 🎉' : `${esc(ctx.name(a > b ? 'a' : 'b'))} wins! 🏆`;
-    } else if (s.miss) status = s.turn === me ? 'Not a match… 🙈' : `Not a match for ${esc(ctx.name(s.turn))}`;
-    else status = s.turn === me ? 'Your turn — flip two cards ✨' : `${esc(ctx.name(s.turn))} is flipping…`;
+    } else if (s.miss) status = s.turn === me ? 'Not a match… 🙈' : `Not a match for ${esc(ctx.name(s.turn))} 🙈`;
+    else if (s.turn !== me) status = `${esc(ctx.name(s.turn))} is flipping…`;
+    else status = s.open.length ? 'Now find its twin 👀' : 'Your turn: flip two cards ✨';
 
+    const same = prev?.cards && prev.cards.join() === s.cards.join();
+    const wasUp = (i) => same && (prev.open.includes(i) || !!prev.matched[i]);
     el.innerHTML = `
-      ${scoreline(ctx, s.score)}
-      <p class="game-sub">Games won: ${esc(ctx.emoji('a'))} ${s.wins?.a || 0} · ${esc(ctx.emoji('b'))} ${s.wins?.b || 0}</p>
+      ${scoreline(ctx, s.score, { turn: done ? null : s.turn })}
       <p class="game-status" aria-live="polite">${status}</p>
-      <div class="mem">
+      <div class="mem ${canPlay ? 'mem--mine' : ''}">
         ${s.cards
           .map((face, i) => {
-            const up = s.open.includes(i) || s.matched[i];
-            return `<button type="button" data-i="${i}" class="${up ? 'up' : ''} ${s.matched[i] ? 'done' : ''}"
-              aria-label="${up ? face : 'Hidden card'}" ${!canPlay || up ? 'disabled' : ''}>${up ? face : '?'}</button>`;
+            const up = s.open.includes(i) || !!s.matched[i];
+            const move = !same || up === wasUp(i) ? '' : up ? 'turn-up' : 'turn-down';
+            const won = s.matched[i] ? `done done--${s.matched[i]} ${same && !prev.matched[i] ? 'pop' : ''}` : '';
+            return `<button type="button" data-i="${i}" class="${up ? 'up' : ''} ${move} ${won} ${s.miss && s.open.includes(i) ? 'miss' : ''}"
+              aria-label="${up ? face : `Card ${i + 1}, hidden`}" ${!canPlay || up ? 'disabled' : ''}><span class="mem__card"><span class="mem__back" aria-hidden="true">💗</span><span class="mem__face" aria-hidden="true">${up || move ? face : ''}</span></span></button>`;
           })
           .join('')}
       </div>
-      <button class="btn btn--block ${done ? 'btn--primary' : ''}" type="button" id="again">${done ? 'Play again' : s.matched.some(Boolean) ? 'Give up game' : 'New game'}</button>`;
+      ${s.wins?.a || s.wins?.b ? `<p class="game-sub">Games won: ${esc(ctx.name('a'))} ${s.wins.a || 0}, ${esc(ctx.name('b'))} ${s.wins.b || 0}</p>` : ''}
+      ${foot({ over: done, started: s.matched.some(Boolean), quit: 'Give up game' })}`;
+
+    // Turn the two cards back and pass the turn.
+    const hide = (stamp, wait) => {
+      clearTimeout(hideTimer);
+      hideTimer = setTimeout(() => {
+        const now = ctx.get();
+        if (now?.miss && now.ts === stamp) ctx.set({ ...now, open: [], miss: false, turn: now.turn === 'a' ? 'b' : 'a' }, { card: now.turn === me });
+      }, wait);
+    };
+    if (s.miss && s.ts && s.turn !== me) hide(s.ts, Math.max(0, STUCK_MS - (Date.now() - s.ts)));
+    else if (s.miss && s.ts) hide(s.ts, Math.max(0, PEEK_MS - (Date.now() - s.ts)));
 
     el.querySelector('.mem').addEventListener('click', (e) => {
       const b = e.target.closest('button[data-i]');
@@ -70,26 +95,20 @@ export default {
         matched[x] = matched[y] = me;
         const score = { ...s.score, [me]: (s.score[me] || 0) + 1 };
         const wins = { ...(s.wins || { a: 0, b: 0 }) };
-        if (matched.every(Boolean) && score.a !== score.b) {
+        const over = matched.every(Boolean);
+        if (over && score.a !== score.b) {
           const w = score.a > score.b ? 'a' : 'b';
           wins[w] = (wins[w] || 0) + 1;
         }
-        setTimeout(() => ctx.sound('right'), 120);
-        return ctx.set({ ...s, matched, score, wins, open: [] }); // a match: go again
+        setTimeout(() => ctx.sound('right'), 250);
+        return ctx.set({ ...s, matched, score, wins, open: [], ...(over && score.a === score.b ? { winner: 'draw' } : {}) }, { card: over }); // a match: go again
       }
-      // Not a match: show both cards for a moment, then pass the turn.
-      const shown = { ...s, open, miss: true };
-      ctx.set(shown);
-      clearTimeout(hideTimer);
-      const stamp = ctx.get().ts;
-      hideTimer = setTimeout(() => {
-        if (ctx.get()?.ts === stamp) ctx.set({ ...shown, open: [], miss: false, turn: them }, { card: true });
-      }, PEEK_MS);
+      ctx.set({ ...s, open, miss: true }); // not a match: both cards stay up for a moment (see hide above)
     });
 
-    el.querySelector('#again').addEventListener('click', () => {
+    el.querySelector('#again')?.addEventListener('click', () => {
       const next = fresh(s.starter === 'a' ? 'b' : 'a', { a: 0, b: 0 }, s.wins || { a: 0, b: 0 });
-      if (!done && s.matched.some(Boolean)) return ctx.giveUp(next); // costs points
+      if (!done) return ctx.giveUp(next); // costs points
       ctx.set(next);
     });
   },

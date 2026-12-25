@@ -68,14 +68,15 @@ export default {
     if (next >= 0) {
       const [q, a, b] = QS[next];
       el.innerHTML = `
-        <p class="game-sub">Question ${next + 1} of ${QS.length} · ${themName} has answered ${theirCount}</p>
+        <p class="game-sub">${next + 1} of ${QS.length} · ${themName}: ${theirCount === QS.length ? 'all done ✓' : `${theirCount} answered`}</p>
         <div class="visit-bar" aria-hidden="true"><span style="width:${(myCount / QS.length) * 100}%"></span></div>
-        <p class="prompt-card">${esc(q)}</p>
-        <div class="choice-row">
-          <button class="choice" type="button" data-v="0">${esc(a)}</button>
-          <button class="choice" type="button" data-v="1">${esc(b)}</button>
+        <p class="game-status">${esc(q)}</p>
+        <div class="duo ${ctx.prev() ? 'deal' : ''}">
+          <button class="choice duo__card" type="button" data-v="0"><span>${esc(a)}</span></button>
+          <span class="duo__or" aria-hidden="true">or</span>
+          <button class="choice duo__card" type="button" data-v="1"><span>${esc(b)}</span></button>
         </div>
-        ${myCount ? '<button class="btn btn--ghost btn--block" type="button" id="back">← Change my last answer</button>' : ''}`;
+        ${myCount ? '<div class="game-foot"><button class="game-quit" type="button" id="back">← Change my last answer</button></div>' : ''}`;
       el.querySelectorAll('[data-v]').forEach((btn) => btn.addEventListener('click', () => savePick(next, +btn.dataset.v)));
       el.querySelector('#back')?.addEventListener('click', () => {
         const last = Math.max(...Object.keys(mine.ans).map(Number));

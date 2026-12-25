@@ -3,38 +3,40 @@
 // so your love can open it later and guess.
 import { GUESS_WORDS } from './decks.js';
 import { scoreline } from './shared.js';
+import * as pad from './pad.js';
 
-const COLORS = [['#3a1b29', 'dark'], ['#c72c66', 'raspberry'], ['#e8901c', 'orange'], ['#ffd23f', 'yellow'], ['#3bb273', 'green'], ['#3a86ff', 'blue'], ['#8f4ff0', 'purple'], ['#ffffff', 'eraser']];
-const SIZES = [['S', 0.008], ['M', 0.018], ['L', 0.04]];
-const SEND_EVERY_MS = 40;
 const SAVE_AFTER_MS = 1200;
 const MAX_STROKES = 300;
 const ORDER = { pick: 0, draw: 1, reveal: 2 };
 
 const fresh = (drawer = 'a', score = { a: 0, b: 0 }, round = 1) => ({
-  round, phase: 'pick', drawer, word: '', strokes: [], guesses: [], solved: false, score,
+  round, phase: 'pick', drawer, word: '', strokes: [], gone: [], guesses: [], solved: false, score,
 });
 
 let live = { round: 0, strokes: [] }; // strokes arriving live from the other phone this round
 let drawn = { round: 0, strokes: [] }; // what I've drawn this round (kept across screen refreshes)
 let saveTimer = null;
-let draft = { round: 0, text: '', focused: false }; // a half-typed guess survives screen refreshes
 let repaint = null;
-let color = COLORS[0][0];
-let size = SIZES[1][1];
 
 const norm = (t) => String(t || '').toLowerCase().replace(/[^a-z]/g, '');
-function close(a, b) {
-  if (a === b) return true;
-  if (b.length < 5 || Math.abs(a.length - b.length) > 1) return false;
-  // one typo is fine for longer words
+// How many letters apart two words are.
+function apart(a, b) {
   const d = Array.from({ length: a.length + 1 }, (_, i) => [i, ...Array(b.length).fill(0)]);
   for (let j = 1; j <= b.length; j++) d[0][j] = j;
   for (let i = 1; i <= a.length; i++)
     for (let j = 1; j <= b.length; j++)
       d[i][j] = Math.min(d[i - 1][j] + 1, d[i][j - 1] + 1, d[i - 1][j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
-  return d[a.length][b.length] <= 1;
+  return d[a.length][b.length];
 }
+// Right, or one typo away in a longer word.
+const close = (a, b) => a === b || (b.length >= 5 && apart(a, b) <= 1);
+const warm = (a, b) => a.length > 2 && (apart(a, b) <= 2 || b.includes(a) || a.includes(b));
+// _ _ _ _ : how long the word is
+const blanks = (w) => String(w).trim().split(/\s+/).map((x) => `<span>${'<i></i>'.repeat(x.length)}</span>`).join('');
+const misses = (list, esc) => {
+  const wrong = (list || []).filter((g) => !g.ok);
+  return wrong.length ? `Not it: ${wrong.slice(-6).map((g) => `<span class="dg-miss">${esc(g.text)}</span>`).join(' ')}` : '';
+};
 
 function unionBy(a = [], b = [], better) {
   const m = new Map();
@@ -66,10 +68,20 @@ export default {
     if (s.phase === 'draw') return drawer === me ? `${them} is guessing your drawing…` : `Your move: guess ${them}’s drawing ✨`;
     return s.solved ? 'Guessed it! 🎉' : 'Nobody got it 😅';
   },
+  // While you draw or guess, news from the other phone is slipped in without redrawing the screen,
+  // so your line isn't cut off and your keyboard stays open.
+  patch(el, ctx, prev) {
+    const s = ctx.get();
+    if (!s || prev?.phase !== 'draw' || s.phase !== 'draw' || s.round !== prev.round || s.drawer !== prev.drawer || !repaint) return false;
+    el.querySelector('#dg-misses').innerHTML = misses(s.guesses, ctx.esc);
+    if (s.drawer !== ctx.me()) repaint.sync(s);
+    return true;
+  },
   merge(local, remote) {
     const lr = local.round || 1;
     const rr = remote.round || 1;
     if (lr !== rr) return lr > rr ? local : remote;
+    const gone = [...new Set([...(local.gone || []), ...(remote.gone || [])])].slice(-60); // lines taken back with Undo
     const phase = ORDER[local.phase] >= ORDER[remote.phase] ? local.phase : remote.phase;
     return {
       ...remote,
@@ -79,7 +91,8 @@ export default {
       page: Math.max(local.page || 0, remote.page || 0),
       strokes: (local.page || 0) !== (remote.page || 0)
         ? ((local.page || 0) > (remote.page || 0) ? local : remote).strokes || []
-        : unionBy(local.strokes, remote.strokes, longer).slice(-MAX_STROKES),
+        : unionBy(local.strokes, remote.strokes, longer).filter((x) => !gone.includes(x.id)).slice(-MAX_STROKES),
+      gone,
       guesses: unionBy(local.guesses, remote.guesses, (x) => x).sort((x, y) => x.ts - y.ts).slice(-30),
       solved: !!(local.solved || remote.solved),
       score: { a: Math.max(local.score?.a || 0, remote.score?.a || 0), b: Math.max(local.score?.b || 0, remote.score?.b || 0) },
@@ -92,13 +105,18 @@ export default {
       if (live.round !== d.r) live = { round: d.r, strokes: [] };
       let st = live.strokes.find((x) => x.id === d.id);
       if (!st) live.strokes.push((st = { id: String(d.id), c: String(d.c), w: +d.w || 0.01, p: [] }));
-      const from = st.p[st.p.length - 1] || null;
-      const pts = d.p.filter((q) => Array.isArray(q) && q.length === 2).map(([x, y]) => [+x, +y]);
-      st.p.push(...pts);
-      repaint?.segment(from, pts, st.c, st.w);
+      const from = st.p.length;
+      st.p.push(...pad.cleanPoints(d.p));
+      repaint?.segment(st, from);
     });
     ctx.on('dg-clear', (d) => {
       live = { round: d.r, strokes: [] };
+      if (drawn.round === d.r) drawn.strokes = [];
+      repaint?.all();
+    });
+    ctx.on('dg-undo', (d) => {
+      live.strokes = live.strokes.filter((x) => x.id !== d.id);
+      drawn.strokes = drawn.strokes.filter((x) => x.id !== d.id);
       repaint?.all();
     });
   },
@@ -116,7 +134,7 @@ export default {
 
     // pick a word
     if (s.phase === 'pick') {
-      el.innerHTML = `${scoreline(ctx, s.score)}${
+      el.innerHTML = `${scoreline(ctx, s.score, { turn: drawer })}${
         iDraw
           ? `<p class="game-status">Pick a secret word to draw 🤫</p>
              <div class="dg-words"></div>
@@ -128,7 +146,7 @@ export default {
         const word = String(w).trim().slice(0, 30);
         if (!norm(word)) return;
         choices = threeWords();
-        ctx.set({ ...s, phase: 'draw', word, strokes: [], guesses: [], solved: false }, { card: true });
+        ctx.set({ ...s, phase: 'draw', word, strokes: [], gone: [], guesses: [], solved: false }, { card: true });
       };
       const words = el.querySelector('.dg-words');
       const showWords = () => {
@@ -142,31 +160,20 @@ export default {
       return;
     }
 
-    const wrong = s.guesses.filter((g) => !g.ok);
     let top;
     if (s.phase === 'reveal') {
       top = `<p class="game-status">${s.solved ? `${guesserName} got it! 🎉` : 'Nobody got it 😅'} It was <strong>${esc(s.word)}</strong></p>`;
     } else if (iDraw) {
-      top = `<p class="game-status">Draw: <strong>${esc(s.word)}</strong></p><p class="game-sub">${guesserName} is guessing. No letters or numbers allowed 😄</p>`;
+      top = `<p class="game-status">Draw: <strong>${esc(s.word)}</strong></p><p class="game-sub">${guesserName} is guessing. No writing letters 😄</p>`;
     } else {
-      top = `<p class="game-status">What is ${drawerName} drawing? 🤔</p>`;
+      top = `<p class="game-status">What is ${drawerName} drawing? 🤔</p><p class="dg-blanks" aria-label="${s.word.length} letters">${blanks(s.word)}</p>`;
     }
 
     el.innerHTML = `
-      ${scoreline(ctx, s.score)}
+      ${scoreline(ctx, s.score, { turn: s.phase === 'draw' ? guesser : null })}
       ${top}
       <div class="draw-wrap"><canvas class="draw-canvas" aria-label="Drawing"></canvas></div>
-      ${
-        iDraw && s.phase === 'draw'
-          ? `<div class="swatches" role="group" aria-label="Colour">
-               ${COLORS.map(([c, n]) => `<button type="button" class="swatch" data-c="${c}" style="background:${c}" aria-label="${n}" aria-pressed="${c === color}"></button>`).join('')}
-             </div>
-             <div class="btn-row">
-               ${SIZES.map(([l, w]) => `<button type="button" class="btn" data-size="${w}" aria-pressed="${w === size}">${l}</button>`).join('')}
-               <button type="button" class="btn btn--danger" id="clear">Clear</button>
-             </div>`
-          : ''
-      }
+      ${iDraw && s.phase === 'draw' ? pad.tools() : ''}
       ${
         !iDraw && s.phase === 'draw'
           ? `<form class="gchat__form" id="guess-form">
@@ -176,54 +183,28 @@ export default {
              </form>`
           : ''
       }
-      ${wrong.length ? `<p class="game-sub">Wrong guesses: ${wrong.slice(-8).map((g) => `<span class="dg-miss">${esc(g.text)}</span>`).join(' ')}</p>` : ''}
-      <div class="btn-row">
-        ${s.phase === 'draw' ? `<button class="btn" type="button" id="giveup">${iDraw ? 'Skip this word' : 'Give up 🏳️'}</button>` : ''}
-        ${s.phase === 'reveal' ? `<button class="btn btn--primary" type="button" id="next">Next round: ${guesserName} draws</button>` : ''}
+      <p class="game-sub" id="dg-misses">${misses(s.guesses, esc)}</p>
+      <div class="game-foot">
+        ${s.phase === 'draw' ? `<button class="game-quit" type="button" id="giveup">${iDraw ? 'Skip this word' : 'Give up 🏳️'}</button>` : ''}
+        ${s.phase === 'reveal' ? `<button class="btn btn--primary btn--block" type="button" id="next">Next round: ${guesserName} draws</button>` : ''}
       </div>`;
 
     // ---- canvas ----
-    const canvas = el.querySelector('canvas');
-    const g = canvas.getContext('2d');
-    const dpr = window.devicePixelRatio || 1;
     // Mine: what's saved plus anything drawn here that isn't saved yet.
     drawn.strokes = unionBy(s.strokes || [], drawn.strokes, longer);
-    const allStrokes = () => unionBy(drawn.strokes, live.strokes, longer);
-    const line = (pts, c, w, from) => {
-      const W = canvas.width;
-      const H = canvas.height;
-      g.strokeStyle = c;
-      g.fillStyle = c;
-      g.lineWidth = Math.max(1, w * W);
-      g.lineCap = 'round';
-      g.lineJoin = 'round';
-      const all = from ? [from, ...pts] : pts;
-      if (!all.length) return;
-      if (all.length === 1) {
-        g.beginPath();
-        g.arc(all[0][0] * W, all[0][1] * H, g.lineWidth / 2, 0, Math.PI * 2);
-        g.fill();
-        return;
-      }
-      g.beginPath();
-      g.moveTo(all[0][0] * W, all[0][1] * H);
-      for (let i = 1; i < all.length; i++) g.lineTo(all[i][0] * W, all[i][1] * H);
-      g.stroke();
+    const canvas = el.querySelector('canvas');
+    const sheet = pad.board(canvas, () => unionBy(drawn.strokes, live.strokes, longer));
+    repaint = {
+      ...sheet,
+      sync(now) {
+        const page = now.page || 0;
+        if (drawn.page !== page) { drawn = { round: now.round, page, strokes: [] }; live = { round: now.round, strokes: [] }; }
+        const gone = now.gone || [];
+        drawn.strokes = unionBy(now.strokes || [], drawn.strokes, longer).filter((x) => !gone.includes(x.id));
+        live.strokes = live.strokes.filter((x) => !gone.includes(x.id));
+        sheet.all();
+      },
     };
-    const all = () => {
-      g.clearRect(0, 0, canvas.width, canvas.height);
-      allStrokes().forEach((x) => line(x.p, x.c, x.w));
-    };
-    const resize = () => {
-      const r = canvas.getBoundingClientRect();
-      canvas.width = Math.round(r.width * dpr);
-      canvas.height = Math.round(r.height * dpr);
-      all();
-    };
-    repaint = iDraw ? null : { all, segment: (from, pts, c, w) => line(pts, c, w, from) };
-    resize();
-    const ro = new ResizeObserver(resize);
-    ro.observe(canvas);
 
     if (iDraw && s.phase === 'draw') {
       const round = s.round;
@@ -232,88 +213,43 @@ export default {
         if (!cur || cur.round !== round || cur.phase !== 'draw') return;
         ctx.set({ ...cur, strokes: drawn.strokes.slice(-MAX_STROKES) });
       };
-      let cur = null;
-      let buffer = [];
-      let lastSend = 0;
-      const pos = (e) => {
-        const r = canvas.getBoundingClientRect();
-        return [+((e.clientX - r.left) / r.width).toFixed(4), +((e.clientY - r.top) / r.height).toFixed(4)];
-      };
-      const flush = () => {
-        if (!cur || !buffer.length) return;
-        ctx.send({ t: 'dg', r: s.round, id: cur.id, c: cur.c, w: cur.w, p: buffer });
-        buffer = [];
-        lastSend = Date.now();
-      };
-      canvas.classList.add('draw-canvas--live');
-      canvas.addEventListener('pointerdown', (e) => {
-        canvas.setPointerCapture(e.pointerId);
-        clearTimeout(saveTimer);
-        const p = pos(e);
-        cur = { id: me + Date.now().toString(36) + Math.random().toString(36).slice(2, 5), c: color, w: size, p: [p] };
-        drawn.strokes.push(cur);
-        line([p], cur.c, cur.w);
-        buffer = [p];
-        flush();
+      const saveSoon = () => { clearTimeout(saveTimer); saveTimer = setTimeout(save, SAVE_AFTER_MS); }; // saved too, in case they're not watching live
+      pad.drawable(canvas, sheet, me, {
+        start: (line) => { clearTimeout(saveTimer); drawn.strokes.push(line); },
+        send: (line, p) => ctx.send({ t: 'dg', r: round, id: line.id, c: line.c, w: line.w, p }),
+        end: saveSoon,
       });
-      canvas.addEventListener('pointermove', (e) => {
-        if (!cur) return;
-        const p = pos(e);
-        const from = cur.p[cur.p.length - 1];
-        cur.p.push(p);
-        line([p], cur.c, cur.w, from);
-        buffer.push(p);
-        if (Date.now() - lastSend > SEND_EVERY_MS) flush();
-      });
-      const end = () => {
-        if (!cur) return;
-        flush();
-        cur = null;
-        clearTimeout(saveTimer);
-        saveTimer = setTimeout(save, SAVE_AFTER_MS); // saved for later too, in case they're not watching live
-      };
-      canvas.addEventListener('pointerup', end);
-      canvas.addEventListener('pointercancel', end);
-
-      el.querySelector('.swatches').addEventListener('click', (e) => {
-        const b = e.target.closest('[data-c]');
-        if (!b) return;
-        color = b.dataset.c;
-        el.querySelectorAll('.swatch').forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
-      });
-      el.querySelectorAll('[data-size]').forEach((b) =>
-        b.addEventListener('click', () => {
-          size = +b.dataset.size;
-          el.querySelectorAll('[data-size]').forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
-        })
-      );
-      el.querySelector('#clear').addEventListener('click', () => {
-        drawn = { round: s.round, page: (s.page || 0) + 1, strokes: [] };
-        live = { round: s.round, strokes: [] };
-        all();
-        ctx.send({ t: 'dg-clear', r: s.round });
-        const cur = ctx.get() || s;
-        ctx.set({ ...cur, page: (cur.page || 0) + 1, strokes: [] });
+      pad.wireTools(el, {
+        undo() {
+          const last = drawn.strokes.pop();
+          if (!last) return;
+          ctx.sound('undo');
+          sheet.all();
+          ctx.send({ t: 'dg-undo', r: round, id: last.id });
+          const cur = ctx.get() || s;
+          clearTimeout(saveTimer);
+          ctx.set({ ...cur, gone: [...(cur.gone || []), last.id].slice(-60), strokes: drawn.strokes.slice(-MAX_STROKES) });
+        },
+        clear() {
+          clearTimeout(saveTimer);
+          const cur = ctx.get() || s;
+          const page = (cur.page || 0) + 1;
+          drawn = { round, page, strokes: [] };
+          live = { round, strokes: [] };
+          sheet.all();
+          ctx.send({ t: 'dg-clear', r: round });
+          ctx.set({ ...cur, page, gone: [], strokes: [] });
+        },
       });
     }
 
     // ---- guessing ----
-    const gi = el.querySelector('#dg-guess');
-    if (gi) {
-      if (draft.round === s.round) {
-        gi.value = draft.text;
-        if (draft.focused) gi.focus({ preventScroll: true });
-      } else draft = { round: s.round, text: '', focused: false };
-      gi.addEventListener('input', () => { draft.text = gi.value; });
-      gi.addEventListener('focus', () => { draft.focused = true; });
-      gi.addEventListener('blur', () => { setTimeout(() => { if (document.activeElement?.id !== 'dg-guess') draft.focused = false; }, 0); });
-    }
     el.querySelector('#guess-form')?.addEventListener('submit', (e) => {
       e.preventDefault();
       const input = el.querySelector('#dg-guess');
       const text = input.value.trim().slice(0, 40);
       if (!text) return;
-      draft.text = '';
+      input.value = '';
       const ok = close(norm(text), norm(s.word));
       const cur = ctx.get() || s;
       const guesses = [...(cur.guesses || []), { id: me + Date.now().toString(36), by: me, text, ok, ts: Date.now() }];
@@ -324,14 +260,14 @@ export default {
       } else {
         ctx.sound('wrong');
         ctx.set({ ...cur, guesses });
-        ctx.toast(`Not “${text}”, try again!`, { ms: 1800 });
+        ctx.toast(warm(norm(text), norm(s.word)) ? `🔥 “${text}” is so close!` : `Not “${text}”, try again!`, { ms: 1800 });
       }
     });
     el.querySelector('#giveup')?.addEventListener('click', () => ctx.set({ ...(ctx.get() || s), phase: 'reveal', solved: false }));
     el.querySelector('#next')?.addEventListener('click', () => ctx.set(fresh(guesser, s.score, (s.round || 1) + 1)));
 
     return () => {
-      ro.disconnect(); // a pending save still runs, so nothing drawn is lost
+      sheet.destroy(); // a pending save still runs, so nothing drawn is lost
       repaint = null;
     };
   },

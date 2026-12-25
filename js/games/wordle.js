@@ -9,6 +9,7 @@ const blank = () => ({ word: '', hint: '', guesses: [], done: false, won: false,
 const fresh = () => ({ for: { a: blank(), b: blank() }, score: { a: 0, b: 0 } });
 
 let typed = '';
+let view = null; // the side you chose to look at (null: whichever needs you)
 let keyHandler = null;
 
 // g = right letter, right place · y = in the word, wrong place · x = not in the word
@@ -39,7 +40,7 @@ function keyColours(p) {
   return best;
 }
 
-function grid(p, showTyping) {
+function grid(p, showTyping, was = p.guesses.length) {
   const n = p.word.length;
   const rows = [];
   for (let r = 0; r < TRIES; r++) {
@@ -47,7 +48,8 @@ function grid(p, showTyping) {
     let cells;
     if (w) {
       const m = marks(w, p.word);
-      cells = [...w].map((c, i) => `<span class="wd-cell wd-${m[i]}">${c}</span>`).join('');
+      const fresh = r >= was; // tiles you haven't seen yet turn over one by one
+      cells = [...w].map((c, i) => `<span class="wd-cell wd-${m[i]} ${fresh ? 'wd-turn' : ''}" style="--i:${i}">${c}</span>`).join('');
     } else if (showTyping && r === p.guesses.length) {
       cells = Array.from({ length: n }, (_, i) => `<span class="wd-cell ${typed[i] ? 'wd-typed' : ''}">${typed[i] || ''}</span>`).join('');
     } else {
@@ -92,11 +94,17 @@ export default {
     const mine = s.for?.[me] || blank(); // the puzzle I'm solving
     const theirs = s.for?.[them] || blank(); // the puzzle I set for them
     if (typed.length > mine.word.length) typed = '';
+    const prev = ctx.prev();
+    if (!prev) view = null; // just opened
+    const solving = !!mine.word && !mine.done;
+    const needsWord = !theirs.word || theirs.done;
+    const side = view || (solving ? 'solve' : 'set');
+    const wasOf = (r, p) => (prev?.for?.[r]?.word === p.word ? prev.for[r].guesses.length : p.guesses.length);
 
     // My puzzle
     let solve;
     if (!mine.word) {
-      solve = `<p class="prompt-card prompt-card--small">Waiting for ${themName} to pick a secret word for you… 🤫</p>`;
+      solve = `<p class="prompt-card prompt-card--small">${themName} hasn’t picked a secret word for you yet 🤫</p>`;
     } else {
       const colours = keyColours(mine);
       const status = mine.done
@@ -107,17 +115,16 @@ export default {
       solve = `
         ${mine.hint ? `<p class="game-sub">Hint from ${themName}: <strong>${esc(mine.hint)}</strong></p>` : ''}
         <p class="game-status" aria-live="polite">${status}</p>
-        ${grid(mine, !mine.done)}
+        ${grid(mine, !mine.done, wasOf(me, mine))}
         ${
           mine.done
-            ? ''
+            ? needsWord ? `<button class="btn btn--primary btn--block" type="button" data-side="set">Now pick a word for ${themName} ›</button>` : ''
             : `<div class="wd-keys">
                 ${KEYS.map((row, ri) => `<div class="wd-keyrow">
-                  ${ri === 2 ? '<button type="button" class="wd-key wd-key--wide" data-k="enter">Enter</button>' : ''}
+                  ${ri === 2 ? `<button type="button" class="wd-key wd-key--wide wd-key--go" data-k="enter" ${typed.length === mine.word.length ? 'data-ready' : ''}>Enter</button>` : ''}
                   ${[...row].map((k) => `<button type="button" class="wd-key ${colours[k] ? 'wd-' + colours[k] : ''}" data-k="${k}">${k}</button>`).join('')}
                   ${ri === 2 ? '<button type="button" class="wd-key wd-key--wide" data-k="back" aria-label="Delete">⌫</button>' : ''}
                 </div>`).join('')}
-                <button type="button" class="btn btn--primary btn--block" id="wd-go" ${typed.length === mine.word.length ? '' : 'disabled'}>Send guess ↑</button>
               </div>`
         }`;
     }
@@ -144,22 +151,34 @@ export default {
     } else {
       setter = `
         <p class="game-sub">${themName} is cracking <strong>${esc(theirs.word)}</strong>: ${theirs.guesses.length} of ${TRIES} tries</p>
-        ${grid(theirs, false)}`;
+        ${grid(theirs, false, wasOf(them, theirs))}`;
     }
 
     el.innerHTML = `
       ${scoreline(ctx, s.score)}
-      <h3 class="wd-title">Your puzzle</h3>
-      ${solve}
-      <h3 class="wd-title">Your word for ${themName}</h3>
-      ${setter}
-      <p class="game-sub">🟩 right spot · 🟨 in the word · ⬜ not in it. Points: 7 minus the tries you needed.</p>`;
+      <div class="segmented" role="group" aria-label="Which word">
+        <label><input type="radio" name="wd-side" value="solve" ${side === 'solve' ? 'checked' : ''}>Crack it${solving ? ' •' : ''}</label>
+        <label><input type="radio" name="wd-side" value="set" ${side === 'set' ? 'checked' : ''}>${themName}’s word${needsWord ? ' •' : ''}</label>
+      </div>
+      ${side === 'solve' ? solve : setter}
+      ${side === 'solve' && solving && !mine.guesses.length ? '<p class="game-sub">🟩 right spot · 🟨 in the word · ⬜ not in it. Fewer tries, more points.</p>' : ''}`;
+
+    const show = (v) => { view = v; ctx.sound('tap'); ctx.repaint(); };
+    el.querySelectorAll('[name="wd-side"]').forEach((x) => x.addEventListener('change', () => show(x.value)));
+    el.querySelector('[data-side]')?.addEventListener('click', () => show('set'));
 
     const save = (patch, card = false) => ctx.set({ ...fresh(), ...s, for: { ...fresh().for, ...s.for, ...patch.for }, score: patch.score || s.score }, { card });
 
     const submit = () => {
       if (mine.done || !mine.word) return;
-      if (typed.length !== mine.word.length) return ctx.toast(`It needs ${mine.word.length} letters`);
+      const row = el.querySelector('.wd-grid')?.children[mine.guesses.length];
+      const no = (why) => {
+        row?.animate([0, -7, 7, -5, 5, 0].map((x) => ({ transform: `translateX(${x}px)` })), 320);
+        ctx.toast(why, { ms: 1800 });
+      };
+      if (typed.length !== mine.word.length) return no(`It needs ${mine.word.length} letters`);
+      if (mine.guesses.includes(typed)) return no('You tried that one already');
+      view = 'solve'; // stay here to see how it went
       const guesses = [...mine.guesses, typed];
       const won = typed === mine.word;
       const done = won || guesses.length >= TRIES;
@@ -176,13 +195,11 @@ export default {
       else if (/^[A-Z]$/.test(k) && typed.length < mine.word.length) typed += k;
       else return;
       ctx.sound('key');
-      const go = el.querySelector('#wd-go');
-      if (go) go.disabled = typed.length !== mine.word.length;
+      el.querySelector('.wd-key--go')?.toggleAttribute('data-ready', typed.length === mine.word.length);
       const row = el.querySelectorAll('.wd-grid')[0]?.children[mine.guesses.length];
       if (row) [...row.children].forEach((c, i) => { c.textContent = typed[i] || ''; c.classList.toggle('wd-typed', !!typed[i]); });
     };
 
-    el.querySelector('#wd-go')?.addEventListener('click', (e) => { e.stopPropagation(); press('enter'); });
     el.querySelector('.wd-keys')?.addEventListener('click', (e) => {
       const b = e.target.closest('[data-k]');
       if (b) press(b.dataset.k);
@@ -200,6 +217,7 @@ export default {
       e.preventDefault();
       const word = e.target.word.value.trim().toUpperCase().replace(/[^A-Z]/g, '');
       if (!WORD_RE.test(word)) return ctx.toast('Use 4 to 7 letters, A to Z only');
+      view = null;
       save({ for: { [them]: { ...blank(), word, hint: e.target.hint.value.trim(), ts: Date.now() } } }, true);
     });
 

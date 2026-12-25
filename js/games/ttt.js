@@ -1,4 +1,4 @@
-import { scoreline } from './shared.js';
+import { scoreline, foot } from './shared.js';
 
 const LINES = [
   [0, 1, 2], [3, 4, 5], [6, 7, 8],
@@ -29,6 +29,7 @@ export default {
     return `<span class="mini mini--ttt">${s.board.map((v, i) => `<i class="${s.line?.includes(i) ? 'win' : ''}">${v ? emoji(v) : ''}</i>`).join('')}</span>`;
   },
   render(el, ctx) {
+    const prev = ctx.prev();
     const s = ctx.get() || fresh();
     const me = ctx.me();
     const esc = ctx.esc;
@@ -38,21 +39,19 @@ export default {
     else status = s.turn === me ? 'Your turn ✨' : `${esc(ctx.name(s.turn))}’s turn…`;
 
     el.innerHTML = `
-      ${scoreline(ctx, s.score)}
+      ${scoreline(ctx, s.score, { turn: s.winner ? null : s.turn })}
       <p class="game-status" aria-live="polite">${status}</p>
       <div class="ttt" role="grid" aria-label="Board">
         ${s.board
           .map(
             (v, i) =>
-              `<button type="button" data-i="${i}" class="${s.line?.includes(i) ? 'win' : ''}"
+              `<button type="button" data-i="${i}" class="${s.line?.includes(i) ? 'win' : ''} ${v ? 'is-' + v : ''} ${v && (prev?.board ? !prev.board[i] : i === s.last) ? 'new' : ''} ${i === s.last && !s.winner ? 'last' : ''}"
                 aria-label="Square ${i + 1}${v ? ', ' + esc(ctx.name(v)) : ''}"
-                ${v || s.winner || s.turn !== me ? 'disabled' : ''}>${v ? esc(ctx.emoji(v)) : ''}</button>`
+                ${v || s.winner || s.turn !== me ? 'disabled' : ''}>${v ? `<i>${esc(ctx.emoji(v))}</i>` : ''}</button>`
           )
           .join('')}
       </div>
-      <div class="btn-row">
-        <button class="btn ${s.winner ? 'btn--primary' : ''}" type="button" id="again">${s.winner ? 'Play again' : s.board.some(Boolean) ? 'Give up round' : 'Restart round'}</button>
-      </div>`;
+      ${foot({ over: s.winner, started: s.board.some(Boolean) })}`;
 
     el.querySelector('.ttt').addEventListener('click', (e) => {
       const b = e.target.closest('button[data-i]');
@@ -64,10 +63,10 @@ export default {
       const result = judge(board);
       const score = { ...s.score };
       if (result && result.winner !== 'draw') score[result.winner] = (score[result.winner] || 0) + 1;
-      ctx.play({ ...s, board, turn: ctx.them(), winner: result?.winner || null, line: result?.line || null, score });
+      ctx.play({ ...s, board, last: i, turn: ctx.them(), winner: result?.winner || null, line: result?.line || null, score });
     });
 
-    el.querySelector('#again').addEventListener('click', () => {
+    el.querySelector('#again')?.addEventListener('click', () => {
       const starter = s.starter === 'a' ? 'b' : 'a';
       if (!s.winner && s.board.some(Boolean)) return ctx.giveUp(fresh(starter, s.score)); // costs points
       ctx.set(fresh(starter, s.score));

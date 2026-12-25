@@ -353,7 +353,7 @@ function pointsBar() {
           <small>${esc(store.nameOf(r))}</small>
         </div>`).join('<span class="points__vs">vs</span>')}
       </div>
-      <p class="card__hint">${lead} · Win a round: +${points.WIN} 💗 · Tie: +${points.DRAW} 💗 · Give up: −${points.GIVE_UP} 💗. Whoever loses gets a forfeit.</p>
+      <p class="card__hint">${lead} · Win a round: +${points.WIN} 💗 · Tie: +${points.DRAW} 💗 · Give up: −${points.GIVE_UP} 💗. Whoever loses gets a forfeit. <a href="#/tasks">Tasks</a> earn points too: +5 to +20 💗.</p>
       ${owed.length ? `<ul class="owed">${owed.slice(0, 6).map((f) => `
         <li class="owed__item">
           <span>${f.who === me ? '😈 You owe' : `😈 ${esc(store.nameOf(f.who))} owes`}: ${esc(f.text)}</span>

@@ -31,6 +31,7 @@ import * as push from './push.js';
 import * as update from './update.js';
 import * as love from './love.js';
 import * as together from './together.js';
+import * as tasks from './tasks.js';
 import * as voice from './voice.js';
 import { ICONS } from './icons.js';
 
@@ -414,7 +415,7 @@ const TABS = [
   ['love', 'letter', 'Love'],
   ['settings', 'gear', 'Settings'],
 ];
-const ROUTES = [...TABS.map((t) => t[0]), 'where'];
+const ROUTES = [...TABS.map((t) => t[0]), 'where', 'tasks'];
 
 let started = false;
 
@@ -461,6 +462,7 @@ function startApp() {
     where.init(appApi);
     games.init(appApi);
     together.init(appApi);
+    tasks.init(appApi);
     tune.init(appApi);
     backup.init();
     voice.init();
@@ -509,6 +511,7 @@ const appApi = {
   route: () => current.route,
   go: (hash) => { location.hash = hash; },
   rerender: () => render(),
+  editSheet: (o) => editSheet(o),
 };
 
 function parseHash() {
@@ -517,6 +520,7 @@ function parseHash() {
 }
 
 const TAB_ORDER = ['chat', 'home', 'games', 'love', 'settings'];
+let tasksFrom = 'home'; // Tasks opens from the Us page or a card in the chat; back goes there
 const calm = matchMedia('(prefers-reduced-motion: reduce)');
 
 function render() {
@@ -528,13 +532,14 @@ function render() {
   const moved = !!was && (route !== was || arg !== current.arg);
   if (!moved || calm.matches || !document.startViewTransition || document.hidden) return paint(view, route, arg, moved);
   // A new screen: slide forward (a tab to the right, or into a game or Location) or back, like a native app.
-  const rank = (r, a) => (r === 'where' || a ? 10 : TAB_ORDER.indexOf(r));
+  const rank = (r, a) => (r === 'where' || r === 'tasks' || a ? 10 : TAB_ORDER.indexOf(r));
   document.documentElement.dataset.nav = rank(route, arg) < rank(was, current.arg) ? 'back' : 'forward';
   document.startViewTransition(() => paint(view, route, arg, true));
 }
 
 function paint(view, route, arg, moved) {
   current.cleanup?.();
+  if (route === 'tasks' && current.route !== 'tasks') tasksFrom = current.route === 'chat' ? 'chat' : 'home';
   current = { route, arg, cleanup: null };
   view.className = moved ? 'view view--enter' : 'view'; // the cards arrive one after another
   document.querySelector('.shell')?.setAttribute('data-route', route);
@@ -544,7 +549,7 @@ function paint(view, route, arg, moved) {
     if (a.dataset.route === route) a.setAttribute('aria-current', 'page');
     else a.removeAttribute('aria-current');
   });
-  const screens = { home: renderHome, chat: chat.render, where: where.render, love: together.render, games: games.render, settings: renderSettings };
+  const screens = { home: renderHome, chat: chat.render, where: where.render, love: together.render, tasks: tasks.render, games: games.render, settings: renderSettings };
   const cleanup = screens[route](view, arg);
   current.cleanup = typeof cleanup === 'function' ? cleanup : null;
   refreshTitle();
@@ -554,12 +559,12 @@ function refreshTitle() {
   const t = document.getElementById('title');
   if (!t) return;
   const them = store.nameOf(store.them());
-  const titles = { home: 'Us', chat: them, where: 'Location', love: 'Love Notes', games: 'Games', settings: 'Settings' };
+  const titles = { home: 'Us', chat: them, where: 'Location', tasks: 'Tasks', love: 'Love Notes', games: 'Games', settings: 'Settings' };
   const isChat = current.route === 'chat';
   const inGame = current.route === 'games' && !!current.arg;
   // A screen opened from another one (like a game, or Location) gets the iPhone's back button and a small
   // title in the middle; the main tabs get a large title.
-  const pushed = current.route === 'where' || inGame;
+  const pushed = current.route === 'where' || current.route === 'tasks' || inGame;
   t.textContent = inGame ? games.titleOf(current.arg) || 'Games' : titles[current.route] || 'Sweet Nest';
   document.title = `Sweet Nest · ${t.textContent}`;
   // The chat gets an iMessage-style header: their picture and name in the middle, call and location on the right.
@@ -571,8 +576,9 @@ function refreshTitle() {
   document.getElementById('status').hidden = true;
   const back = document.getElementById('back');
   back.hidden = !pushed;
-  back.href = inGame ? '#/games' : '#/chat';
-  back.querySelector('span').textContent = inGame ? 'Games' : 'Chat';
+  const toUs = current.route === 'tasks' && tasksFrom === 'home';
+  back.href = inGame ? '#/games' : toUs ? '#/home' : '#/chat';
+  back.querySelector('span').textContent = inGame ? 'Games' : toUs ? 'Us' : 'Chat';
   document.getElementById('topbar').classList.toggle('topbar--chat', isChat);
   document.getElementById('topbar').classList.toggle('topbar--pushed', pushed);
   document.getElementById('contact-avatar').innerHTML = face(store.them());
@@ -674,6 +680,7 @@ function renderHome(view) {
       </nav>
     </section>
     ${extra.top}
+    ${tasks.homeCard()}
 
     <section class="group">
       <h2 class="group__title">Send a little something</h2>
@@ -692,6 +699,7 @@ function renderHome(view) {
   view.querySelectorAll('[data-buzz]').forEach((b) =>
     b.addEventListener('click', () => chat.sendBuzz(b.dataset.buzz))
   );
+  tasks.bindHome(view);
   bindInstall(view);
   bindCopyCode(view);
   view.querySelector('#notify-on')?.addEventListener('click', async (e) => {

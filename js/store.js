@@ -27,6 +27,7 @@ const DEFAULTS = {
   sound: true,
   locs: { a: null, b: null }, // { lat, lng, acc, ts }
   games: {},
+  tasks: [], // things to get done, for yourself or each other (see tasks.js)
   lastSeen: 0,
   push: { send: true, preview: true, setupDone: false, on: false }, // on = built-in notifications set up on this phone
   partnerIOS: null,

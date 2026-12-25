@@ -20,6 +20,7 @@ const DEVICE_ONLY = ['pair', 'push', 'boxSince', 'unread', 'pendingAsk', 'readSe
 // From your love's backup, only what you share (not their settings).
 const SHARED = ['messages', 'letters', 'bucket', 'ledger', 'together', 'daily', 'rituals', 'special', 'games', 'moods', 'tuneQ', 'createdAt', 'locs', 'met'];
 
+SHARED.push('tasks');
 const enc = new TextEncoder();
 const dec = new TextDecoder();
 const profile = new URLSearchParams(location.search).get('profile');

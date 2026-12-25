@@ -1601,3 +1601,25 @@ dialog.lock::backdrop { background: var(--c-bg); }
 .crop__hint { margin: 0; text-align: center; color: var(--c-muted); font-size: var(--fs-xs); }
 :is(.crop, .crop__zoom, .crop__hint, .sheet__avatar)[hidden] { display: none; }
 .photo-btns { display: flex; justify-content: center; gap: var(--space-2); flex-wrap: wrap; }
+
+/* ---------- tasks ---------- */
+.shell[data-route="tasks"] .view { padding-top: var(--space-3); }
+.tasks__top { display: flex; align-items: center; gap: var(--space-3); color: inherit; text-decoration: none; }
+.tasks__head { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.tasks__head strong { font-size: var(--fs-l); }
+.tasks__head small { color: var(--c-muted); font-size: var(--fs-s); }
+.tasks__all { flex: none; color: var(--c-primary); font-weight: 600; font-size: var(--fs-s); }
+/* the ring fills as today's tasks get done */
+.tring {
+  display: grid; place-items: center; flex: none; position: relative;
+  width: 58px; height: 58px; border-radius: 50%;
+  background: conic-gradient(var(--c-primary) calc(var(--p) * 1turn), color-mix(in srgb, var(--c-text) 12%, transparent) 0);
+}
+.tring::before { content: ""; position: absolute; inset: 6px; border-radius: 50%; background: var(--c-surface); }
+.tring > span { position: relative; font-size: var(--fs-s); font-weight: 700; }
+.task .nest-item__text > span { overflow-wrap: anywhere; }
+.task--late small { color: var(--c-danger, #d70015); }
+.task__state { flex: none; width: 22px; text-align: center; }
+.gcard.tcard { flex-direction: row; align-items: stretch; }
+.tcard__icon { display: grid; place-items: center; flex: none; width: 52px; font-size: 1.6rem; }
+.tcard .gcard__cap { flex: 1; min-width: 0; overflow-wrap: anywhere; }

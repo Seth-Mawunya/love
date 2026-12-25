@@ -6,6 +6,7 @@
 //   draw     +3 each
 //   giveup   −5 to whoever gave up a round half-way
 //   forfeit  a little task for whoever lost; they tap "Done" once they've done it
+//   task     +5 to +20 for ticking off a task (and the same back if it's unticked, see tasks.js)
 import * as store from './store.js';
 import * as link from './link.js';
 import { FORFEITS } from './games/decks.js';
@@ -31,7 +32,7 @@ function clean(x) {
     ts: +x.ts || 0,
     g: String(x.g || '').slice(0, 12),
     who: x.who,
-    kind: ['win', 'draw', 'giveup', 'forfeit'].includes(x.kind) ? x.kind : 'win',
+    kind: ['win', 'draw', 'giveup', 'forfeit', 'task'].includes(x.kind) ? x.kind : 'win',
     pts: Math.max(-50, Math.min(50, Math.round(+x.pts || 0))),
     ...(x.kind === 'forfeit' ? { text: String(x.text || '').slice(0, 200), done: !!x.done } : {}),
   };
@@ -65,6 +66,22 @@ function record(items) {
   if (!items.length) return;
   store.update((s) => { (s.ledger ||= []).push(...items); });
   link.send({ t: 'pts', items });
+}
+
+// Points for a task. The id is the same however often it's sent, so it never counts twice.
+export function award(id, who, pts) {
+  if (!pts || (store.get().ledger || []).some((x) => x.id === id)) return;
+  record([{ id, ts: Date.now(), g: 'task', who, kind: 'task', pts }]);
+}
+
+// Points earned from tasks since Monday.
+export function taskWeek() {
+  const from = new Date();
+  from.setHours(0, 0, 0, 0);
+  from.setDate(from.getDate() - ((from.getDay() + 6) % 7));
+  const t = { a: 0, b: 0 };
+  (store.get().ledger || []).forEach((x) => { if (x.g === 'task' && x.ts >= +from) t[x.who] += x.pts || 0; });
+  return t;
 }
 
 const randomForfeit = () => FORFEITS[Math.floor(Math.random() * FORFEITS.length)];

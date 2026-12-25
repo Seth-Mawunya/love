@@ -18,14 +18,20 @@ import ttl from './ttl.js';
 import wordle from './wordle.js';
 import guess from './guess.js';
 import visit from './visit.js';
+import dots from './dots.js';
+import brain from './brain.js';
+import likely from './likely.js';
+import riddle from './riddle.js';
+import dice from './dice.js';
 
-const GAMES = [guess, ttl, wordle, tod, visit, memory, rps, ttt, connect4, draw, quiz, wyr];
+const GAMES = [guess, ttl, wordle, tod, visit, memory, rps, ttt, connect4, draw, quiz, wyr, dots, brain, likely, riddle, dice];
 
 // The list, grouped the way you'd look for them.
 const GROUPS = [
-  ['Quick games', ['c4', 'ttt', 'rps', 'memory']],
-  ['Know each other', ['quiz', 'ttl', 'wyr', 'tod']],
-  ['Create together', ['guess', 'draw', 'wordle', 'visit']],
+  ['Know each other', ['brain', 'likely', 'quiz', 'ttl']],
+  ['Quick games', ['dots', 'c4', 'ttt', 'rps', 'memory', 'wordle']],
+  ['Just us two', ['dice', 'tod', 'wyr', 'visit']],
+  ['Create together', ['riddle', 'guess', 'draw']],
 ];
 
 let api;
@@ -503,7 +509,7 @@ function renderList(view) {
           <span class="action__icon" aria-hidden="true">${g.emoji}</span>
           <span class="action__title">${esc(g.title)}</span>
           <span class="action__sub">${esc(g.blurb)}</span>
-          ${yours ? '<span class="gtile__tag gtile__tag--you">Your move</span>' : theirs ? `<span class="gtile__tag">${esc(them)}’s move</span>` : ''}
+          ${yours ? '<span class="gtile__tag gtile__tag--you">Your move</span>' : theirs ? `<span class="gtile__tag">${esc(them)}’s move</span>` : !s && g.isNew ? '<span class="gtile__tag gtile__tag--new">New</span>' : ''}
         </a>`;
     };
     return `

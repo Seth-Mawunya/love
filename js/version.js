@@ -1,5 +1,5 @@
 // Changed by bump.ps1 on every release. Phones compare this with the live copy to know an update is out.
-export const APP_VERSION = '20261225-054707';
+export const APP_VERSION = '20261225-060035';
 
 // Files refreshed before the app reloads into a new version.
 export const FILES = [
@@ -46,4 +46,9 @@ export const FILES = [
   'js/games/wordle.js',
   'js/games/guess.js',
   'js/games/visit.js',
+  'js/games/dots.js',
+  'js/games/brain.js',
+  'js/games/likely.js',
+  'js/games/riddle.js',
+  'js/games/dice.js',
 ];

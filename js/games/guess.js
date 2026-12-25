@@ -2,7 +2,7 @@
 // Together on a call: the guesser watches every line appear live. Apart: the drawing is saved,
 // so your love can open it later and guess.
 import { GUESS_WORDS } from './decks.js';
-import { scoreline } from './shared.js';
+import { scoreline, apart } from './shared.js';
 import * as pad from './pad.js';
 
 const SAVE_AFTER_MS = 1200;
@@ -19,15 +19,6 @@ let saveTimer = null;
 let repaint = null;
 
 const norm = (t) => String(t || '').toLowerCase().replace(/[^a-z]/g, '');
-// How many letters apart two words are.
-function apart(a, b) {
-  const d = Array.from({ length: a.length + 1 }, (_, i) => [i, ...Array(b.length).fill(0)]);
-  for (let j = 1; j <= b.length; j++) d[0][j] = j;
-  for (let i = 1; i <= a.length; i++)
-    for (let j = 1; j <= b.length; j++)
-      d[i][j] = Math.min(d[i - 1][j] + 1, d[i][j - 1] + 1, d[i - 1][j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
-  return d[a.length][b.length];
-}
 // Right, or one typo away in a longer word.
 const close = (a, b) => a === b || (b.length >= 5 && apart(a, b) <= 1);
 const warm = (a, b) => a.length > 2 && (apart(a, b) <= 2 || b.includes(a) || a.includes(b));

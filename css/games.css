@@ -33,6 +33,7 @@
   border-radius: var(--radius-pill); background: var(--c-surface-2); color: var(--c-muted);
   font-size: 0.6875rem; font-weight: 700;
 }
+.gtile__tag--new { background: var(--c-primary-soft); color: var(--c-primary); }
 .gtile__tag--you { background: var(--grad); color: var(--c-on-primary); }
 .gmove__icon { font-size: 1.6rem; line-height: 1; flex: none; }
 .gmove__text { flex: 1; min-width: 0; display: flex; flex-direction: column; }
@@ -324,8 +325,99 @@ html.kb .shell[data-game] .view:has(#guess-form :focus) .draw-wrap { width: min(
 .dg-blanks span { display: inline-flex; gap: 5px; }
 .dg-blanks i { width: 16px; height: 3px; border-radius: 2px; background: var(--c-muted); }
 
+/* the rules, folded away */
+.game-rules summary { justify-content: center; font-size: var(--fs-xs); color: var(--c-muted); font-weight: 600; }
+.game-rules p { color: var(--c-muted); font-size: var(--fs-s); }
+
+/* ---------- Dots & Boxes ---------- */
+.db { --dot: 14px; display: grid; grid-template-columns: repeat(4, var(--dot) 1fr) var(--dot); grid-template-rows: repeat(4, var(--dot) 1fr) var(--dot); width: min(100%, 340px); aspect-ratio: 1; margin: 0 auto; }
+.db-dot { place-self: center; width: 12px; height: 12px; border-radius: 50%; background: var(--c-text); }
+.db-line { position: relative; z-index: 1; min-width: 0; min-height: 0; padding: 0; border: 0; background: none; cursor: pointer; }
+.db-line:disabled { cursor: default; }
+.db-line::before { content: ""; position: absolute; inset: -15px 6px; } /* a finger-sized target */
+.db-line--tall::before { inset: 6px -15px; }
+.db-line::after { content: ""; position: absolute; inset: 4px 1px; border-radius: 4px; background: color-mix(in srgb, var(--c-text) 13%, transparent); }
+.db-line--tall::after { inset: 1px 4px; }
+.db-line--a::after { background: var(--c-a); }
+.db-line--b::after { background: var(--c-b); }
+.db-line--a.last::after, .db-line--b.last::after { box-shadow: 0 0 0 2px var(--c-surface), 0 0 0 4px color-mix(in srgb, var(--c-text) 30%, transparent); }
+.db--a .db-line:not(:disabled):active::after { background: var(--c-a); }
+.db--b .db-line:not(:disabled):active::after { background: var(--c-b); }
+.db-line.new::after { animation: line-in 0.25s var(--ease-out); }
+@keyframes line-in { from { transform: scaleX(0.1); } }
+.db-line--tall.new::after { animation-name: line-in-tall; }
+@keyframes line-in-tall { from { transform: scaleY(0.1); } }
+.db-box { display: grid; place-items: center; margin: -3px; border-radius: 6px; }
+.db-box i { font-style: normal; font-size: 1.6rem; line-height: 1; }
+.db-box--a { background: var(--c-a-soft); }
+.db-box--b { background: var(--c-b-soft); }
+.db-box.new { animation: stamp-in 0.4s cubic-bezier(0.2, 1.6, 0.4, 1) both; }
+
+/* ---------- five cards each: Same Brain, Who's More Likely ---------- */
+.fives-dots { display: flex; justify-content: center; gap: 6px; }
+.fives-dots i { width: 26px; height: 6px; border-radius: 3px; background: color-mix(in srgb, var(--c-text) 14%, transparent); }
+.fives-dots .done { background: var(--c-primary); }
+.fives-dots .now { background: color-mix(in srgb, var(--c-primary) 50%, transparent); }
+.fives-card { display: grid; place-items: center; min-height: 150px; border-radius: 26px; font-size: 1.5rem; line-height: 1.25; text-wrap: balance; }
+.fives-card small { display: block; font-size: var(--fs-s); opacity: 0.75; margin-bottom: 4px; }
+html.kb .shell[data-game] .fives-card { min-height: 96px; }
+.fives { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--space-2); }
+.fives li { padding: 9px 14px; border-radius: 16px; border: 2px solid transparent; background: color-mix(in srgb, var(--c-text) 6%, transparent); }
+.fives .fives--yes { border-color: #f2b705; background: color-mix(in srgb, #f2b705 14%, transparent); }
+.fives small { display: block; color: var(--c-muted); font-size: var(--fs-xs); }
+.fives span { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-2); }
+.fives--mine span { grid-template-columns: 1fr; }
+.fives b { display: flex; align-items: center; gap: 6px; min-width: 0; font-size: var(--fs-m); overflow-wrap: anywhere; }
+.fives i { display: grid; place-items: center; flex: none; width: 24px; height: 24px; overflow: hidden; border-radius: 50%; background: var(--c-surface-2); font-style: normal; font-weight: 400; font-size: 0.9rem; }
+.fives:not(.fives--mine) > li { animation: rise 0.4s var(--ease-out) calc(var(--i, 0) * 0.12s) backwards; }
+.point { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-3); }
+.point button {
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--space-2);
+  min-height: 150px; padding: var(--space-3); border: 2px solid var(--edge); border-radius: 26px; color: var(--c-text);
+  font: inherit; font-size: var(--fs-l); font-weight: 800; cursor: pointer; transition: transform 0.3s var(--ease-spring);
+}
+.point button b { display: grid; place-items: center; width: 74px; height: 74px; overflow: hidden; border-radius: 50%; background: var(--c-surface); font-size: 2.4rem; font-weight: 400; }
+.point--a { background: var(--c-a-soft); }
+.point--b { background: var(--c-b-soft); }
+.point button:active { transform: scale(0.94); }
+
+/* ---------- Emoji Riddle ---------- */
+.riddle { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 4px 10px; min-height: 92px; padding: var(--space-3); border-radius: 24px; background: color-mix(in srgb, var(--c-text) 6%, transparent); font-size: 2.7rem; line-height: 1.15; }
+.riddle .new { animation: stamp-in 0.4s var(--ease-spring) both; }
+.riddle small { font-size: var(--fs-s); color: var(--c-muted); }
+.riddle-answer { text-align: center; font-size: 1.6rem; font-weight: 800; text-wrap: balance; }
+.riddle-make { display: flex; align-items: center; gap: var(--space-2); }
+.riddle-make .riddle { flex: 1; min-height: 64px; font-size: 1.8rem; padding: var(--space-2) var(--space-3); }
+.emoji-tray { display: grid; grid-template-rows: repeat(3, 44px); grid-auto-flow: column; grid-auto-columns: calc(100% / 7.5); gap: 2px 0; margin: 0 calc(-1 * var(--space-2)); padding: 0 var(--space-2); overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none; }
+.emoji-tray::-webkit-scrollbar { display: none; }
+.shell[data-game] .emoji-tray button { min-width: 0; min-height: 0; padding: 0; border: 0; border-radius: 12px; background: none; font-size: 1.6rem; line-height: 1; cursor: pointer; }
+.emoji-tray button:active { transform: scale(1.25); }
+.dg-blanks b { min-width: 16px; text-align: center; line-height: 1; }
+.dg-blanks span { align-items: flex-end; }
+
+/* ---------- Love Dice ---------- */
+.level-row--two { grid-template-columns: 1fr 1fr; }
+.level-row--two .level { min-height: 42px; justify-content: center; font-size: var(--fs-s); }
+.dice { display: flex; justify-content: center; gap: 44px; padding: var(--space-5) 0; perspective: 800px; }
+.die { --die: 104px; width: var(--die); height: var(--die); transform: rotateX(-14deg) rotateY(16deg); transform-style: preserve-3d; }
+.die__cube { position: relative; width: 100%; height: 100%; transform-style: preserve-3d; }
+.die__cube--roll { transition: transform 1.1s cubic-bezier(0.2, 0.7, 0.25, 1); }
+.die__cube span {
+  position: absolute; inset: 0; display: grid; place-items: center; border-radius: 20px;
+  -webkit-backface-visibility: hidden; backface-visibility: hidden;
+  background: linear-gradient(145deg, #ff86ad, #d6336c); box-shadow: inset 0 0 0 3px rgba(255, 255, 255, 0.35); font-size: 3.2rem; line-height: 1;
+}
+.die:last-child span { background: linear-gradient(145deg, #b79bff, #6b45d6); }
+.dice-text { min-height: 3.2em; text-align: center; font-size: 1.45rem; font-weight: 800; line-height: 1.3; text-wrap: balance; }
+.dice-text--idle { font-size: var(--fs-s); font-weight: 400; color: var(--c-muted); }
+.dice-text--new { animation: rise 0.4s var(--ease-out) 1s backwards; }
+
 /* short phones: keep the whole board above the chat */
 @media (max-height: 700px) {
+  .db { width: min(100%, 290px); }
+  .point button { min-height: 124px; }
+  .fives-card { min-height: 120px; }
+  .die { --die: 88px; }
   .ttt { width: min(100%, 290px); }
   .mem { width: min(100%, 310px); }
   .duo__card { min-height: 96px; }

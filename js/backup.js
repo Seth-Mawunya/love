@@ -16,11 +16,10 @@ const AFTER_CHANGE_MS = 3 * 60000;
 const MIN_GAP_MS = 10 * 60000;
 const DAY_MS = 86400000;
 // Things that belong to this phone, not the nest: never brought back from a backup.
-const DEVICE_ONLY = ['pair', 'push', 'boxSince', 'unread', 'pendingAsk', 'readSent', 'movedSeat', 'partnerNotif', 'partnerIOS'];
+// giftsMine (your secret gift ideas) never leaves this phone at all — not even in your own backup.
+const DEVICE_ONLY = ['pair', 'push', 'boxSince', 'unread', 'pendingAsk', 'readSent', 'movedSeat', 'partnerNotif', 'partnerIOS', 'giftsMine'];
 // From your love's backup, only what you share (not their settings).
-const SHARED = ['messages', 'letters', 'bucket', 'ledger', 'together', 'daily', 'rituals', 'special', 'games', 'moods', 'tuneQ', 'createdAt', 'locs', 'met'];
-
-SHARED.push('tasks');
+const SHARED = ['messages', 'letters', 'bucket', 'ledger', 'together', 'daily', 'rituals', 'special', 'games', 'moods', 'tuneQ', 'createdAt', 'locs', 'met', 'stars', 'callLog', 'wishes', 'visit', 'visitItems', 'sleepNights', 'badges', 'counts', 'tasks'];
 const enc = new TextEncoder();
 const dec = new TextDecoder();
 const profile = new URLSearchParams(location.search).get('profile');
@@ -101,7 +100,10 @@ let running = null;
 let dirty = false;
 let timer = 0;
 
-const mediaIds = (s) => [...new Set(s.messages.filter((m) => m.media && !m.del).map((m) => m.media))];
+// Photos and voice notes the nest still needs: the chat's, plus any kept in "Best of us" ⭐
+const mediaIds = (s) => [
+  ...new Set([...s.messages.filter((m) => m.media && !m.del).map((m) => m.media), ...(s.stars || []).filter((x) => x.media && !x.del).map((x) => x.media)]),
+];
 
 // force: replace the backup even if it holds more than this phone (Settings asks first).
 export function backUp({ force = false } = {}) {

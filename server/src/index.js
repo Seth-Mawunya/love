@@ -2,6 +2,7 @@
 //   - mail: small messages (texts, buzzes, game moves…) waiting for the other phone
 //   - blob: photos and voice notes, in pieces
 //   - sub:  each phone's notification address
+// and "Send later" messages (later), locked the same way, until the moment they're for;
 // and, kept until replaced (not just 30 days), each phone's backup:
 //   - bstate:    the whole nest (chat, letters, games…) in pieces, one backup per person
 //   - bmedia:    photos and voice notes from the chat, shared by both backups
@@ -28,6 +29,8 @@ const VER_RE = /^[a-z0-9]{6,24}$/;
 const MAX_WAITING = 3000; // waiting deliveries kept per person
 const KEEP_MS = 30 * 86400000;
 const DAY_MS = 86400000;
+const LATER_AHEAD_MS = 370 * DAY_MS; // "Send later": at most about a year ahead
+const MAX_LATER = 100; // messages waiting for their moment, per person
 
 const json = (data, status = 200) =>
   new Response(JSON.stringify(data), { status, headers: { ...CORS, 'Content-Type': 'application/json' } });
@@ -108,7 +111,7 @@ export default {
   async fetch(req, env) {
     if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: CORS });
     const parts = new URL(req.url).pathname.split('/').filter(Boolean);
-    if (!parts.length) return json({ ok: true, app: 'sweetnest-box' });
+    if (!parts.length) return json({ ok: true, app: 'sweetnest-box', later: true });
     if (parts[0] === 'yt' && req.method === 'GET') return songSearch(req);
     if (parts[0] === 'route' && req.method === 'GET') return driveTime(req);
     if (parts[0] !== 'n' || !NEST_RE.test(parts[1] || '')) return fail('not found', 404);
@@ -143,6 +146,12 @@ export class Nest extends DurableObject {
     this.sql.exec(
       'CREATE TABLE IF NOT EXISTS bmanifest (role TEXT PRIMARY KEY, v TEXT NOT NULL, n INTEGER NOT NULL, size INTEGER NOT NULL, ids TEXT NOT NULL, ts INTEGER NOT NULL)'
     );
+    // "Send later": mail the server holds, still locked with the nest code, until its moment.
+    // When the moment comes it lands in `mail` like any delivery (so pick-up cursors keep working)
+    // and a notification goes out. That notification never says what's in the message.
+    this.sql.exec(
+      'CREATE TABLE IF NOT EXISTS later (id TEXT PRIMARY KEY, role TEXT NOT NULL, body TEXT NOT NULL, note TEXT NOT NULL, at INTEGER NOT NULL, ts INTEGER NOT NULL)'
+    );
     // Keep-alive pings are answered without waking the object up.
     ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair('ping', 'pong'));
   }
@@ -156,6 +165,10 @@ export class Nest extends DurableObject {
       if (kind === 'mail' && ROLE_RE.test(a)) {
         if (m === 'POST') return this.postMail(a, await req.text());
         if (m === 'GET') return json({ mail: this.waiting(a, +url.searchParams.get('after') || 0) });
+      }
+      if (kind === 'later' && ROLE_RE.test(a) && ID_RE.test(b)) {
+        if (m === 'POST') return this.holdMail(a, b, await req.json().catch(() => null));
+        if (m === 'DELETE') return this.releaseMail(a, b);
       }
       if (kind === 'done' && ROLE_RE.test(a) && m === 'POST') {
         this.sql.exec('DELETE FROM mail WHERE role = ? AND id <= ?', a, +url.searchParams.get('upto') || 0);
@@ -211,6 +224,12 @@ export class Nest extends DurableObject {
 
   postMail(to, body) {
     if (!body || body.length > MAX_MAIL) return fail('too big', 413);
+    const id = this.putMail(to, body);
+    this.tidyLater();
+    return json({ id });
+  }
+
+  putMail(to, body) {
     const now = Date.now();
     this.sql.exec('INSERT INTO mail (role, body, ts) VALUES (?, ?, ?)', to, body, now);
     const id = this.sql.exec('SELECT last_insert_rowid() AS id').one().id;
@@ -223,8 +242,50 @@ export class Nest extends DurableObject {
     for (const ws of this.ctx.getWebSockets(to)) {
       try { ws.send(out); } catch { /* it reconnects and picks it up */ }
     }
-    this.tidyLater();
-    return json({ id });
+    return id;
+  }
+
+  /* ---------- send later ---------- */
+
+  // Holds a locked message until `at`. Sending the same id again replaces it (a changed message).
+  async holdMail(to, id, d) {
+    const at = Math.round(+d?.at);
+    const body = d?.body;
+    const now = Date.now();
+    if (!(at > 0) || at > now + LATER_AHEAD_MS) return fail('bad time');
+    if (typeof body !== 'string' || !body || body.length > MAX_MAIL) return fail('too big', 413);
+    const others = this.sql.exec('SELECT COUNT(*) AS n FROM later WHERE role = ? AND id != ?', to, id).one().n;
+    if (others >= MAX_LATER) return fail('too many waiting', 429);
+    const note = d.note && typeof d.note.title === 'string' ? JSON.stringify(d.note).slice(0, 2000) : '';
+    this.sql.exec('INSERT OR REPLACE INTO later (id, role, body, note, at, ts) VALUES (?, ?, ?, ?, ?, ?)', id, to, body, note, at, now);
+    await this.wakeBy(at);
+    return json({ ok: true });
+  }
+
+  // Taken back before its moment. gone: false means it had already been delivered (or was never here).
+  releaseMail(to, id) {
+    const had = this.sql.exec('SELECT COUNT(*) AS n FROM later WHERE id = ? AND role = ?', id, to).one().n;
+    this.sql.exec('DELETE FROM later WHERE id = ? AND role = ?', id, to);
+    return json({ gone: had > 0 });
+  }
+
+  // The app is on their screen if its line pinged us in the last moments: no notification needed then.
+  onScreen(role) {
+    const now = Date.now();
+    return this.ctx.getWebSockets(role).some((ws) => now - (+this.ctx.getWebSocketAutoResponseTimestamp(ws) || 0) < 40000);
+  }
+
+  async deliverDue() {
+    const due = this.sql.exec('SELECT id, role, body, note FROM later WHERE at <= ? ORDER BY at', Date.now()).toArray();
+    const notes = [];
+    for (const x of due) {
+      this.putMail(x.role, x.body);
+      this.sql.exec('DELETE FROM later WHERE id = ?', x.id);
+      if (x.note && !this.onScreen(x.role)) notes.push([x.role, x.note]);
+    }
+    for (const [role, note] of notes) {
+      try { await this.notify(role, JSON.parse(note)); } catch { /* the message itself is already there */ }
+    }
   }
 
   // While the app is open it listens here: first everything waiting, then new mail the moment it lands.
@@ -356,15 +417,24 @@ export class Nest extends DurableObject {
 
   /* ---------- tidying ---------- */
 
-  async tidyLater() {
-    if ((await this.ctx.storage.getAlarm()) == null) await this.ctx.storage.setAlarm(Date.now() + DAY_MS);
+  // One alarm does both jobs: the next "Send later" moment and the daily tidy. It rings at the earlier one.
+  async wakeBy(at) {
+    const set = await this.ctx.storage.getAlarm();
+    if (set == null || set > at) await this.ctx.storage.setAlarm(Math.max(at, Date.now()));
+  }
+
+  tidyLater() {
+    return this.wakeBy(Date.now() + DAY_MS);
   }
 
   async alarm() {
+    await this.deliverDue();
     const old = Date.now() - KEEP_MS;
     this.sql.exec('DELETE FROM mail WHERE ts < ?', old);
     this.sql.exec('DELETE FROM blob WHERE ts < ?', old);
     const left = this.sql.exec('SELECT (SELECT COUNT(*) FROM mail) + (SELECT COUNT(*) FROM blob) AS n').one().n;
-    if (left) await this.ctx.storage.setAlarm(Date.now() + DAY_MS);
+    if (left) await this.wakeBy(Date.now() + DAY_MS);
+    const next = this.sql.exec('SELECT MIN(at) AS at FROM later').one().at;
+    if (next != null) await this.wakeBy(next);
   }
 }

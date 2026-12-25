@@ -26,6 +26,12 @@ export const setLocation = (l) => { locCard = l; };
 // Set by tasks.js: what a task card shows right now ({ html, sig }), and "give a task" for the + menu.
 let taskCard = { card: () => null, give: () => {}, open: () => {} };
 export const setTasks = (t) => { taskCard = t; };
+// Set by later.js: write a message for later, the ones waiting, and the strip that says so.
+let later = { compose: () => {}, open: () => {}, bar: () => null };
+export const setLater = (l) => { later = l; };
+// Set by extras.js: messages kept in "Best of us" ⭐.
+let stars = { has: () => false, toggle: () => {}, drop: () => {} };
+export const setStars = (s) => { stars = s; };
 const REACT = '❤️';
 const DOUBLE_TAP_MS = 350;
 const GROUP_MS = 3 * 60000; // messages from the same person this close together sit in one group, like iMessage
@@ -45,6 +51,7 @@ const TRAY = [
   ['loc', '📍', 'Location'],
   ['task', '📝', 'Give a task'],
   ['go:#/love', '💌', 'Love notes'],
+  ['later', '⏰', 'Send later'],
 ];
 
 let api;
@@ -156,6 +163,7 @@ function removeMessage(id, from, ts) {
     delete m.re;
     if (m.st === 'queued') m.st = 'sent'; // never went out: nothing more to send
   });
+  stars.drop(id); // unsent means gone from "Best of us" too
   if (mediaId) media.remove(mediaId).catch(() => {});
 }
 
@@ -193,9 +201,26 @@ function snippet(m) {
   return m.text.slice(0, 120);
 }
 
+// Lifetime counts, for the badges: they keep going when old messages are tidied out of the chat.
+function count(s, m) {
+  if (['game', 'loc', 'task'].includes(m.kind)) return;
+  const c = s.counts;
+  c.msg[m.from]++;
+  if (m.kind === 'photo' || m.kind === 'voice') c[m.kind][m.from]++;
+  else if (m.kind === 'buzz' && m.text === 'night') c.night[m.from]++;
+}
+
+// A "Send later" message whose moment came. posted: the server already delivered it, so nothing to send.
+export function addScheduled({ id, text, ts, posted }) {
+  if (store.get().messages.some((m) => m.id === id)) return;
+  const m = { id, from: store.me(), text, kind: 'text', ts, st: 'queued', ...(posted ? { boxed: Date.now() } : {}) };
+  store.update((s) => { s.messages.push(m); s.messages.sort((a, b) => a.ts - b.ts); count(s, m); });
+  flush();
+}
+
 function add(text, kind, extra = {}) {
   const m = { id: store.uid(), from: store.me(), text, kind, ts: Date.now(), st: 'queued', ...extra };
-  store.update((s) => { s.messages.push(m); });
+  store.update((s) => { s.messages.push(m); count(s, m); });
   flush();
   return m;
 }
@@ -343,6 +368,7 @@ function receive(d) {
         ...(typeof m.re === 'string' ? { re: m.re.slice(0, 40) } : {}),
       })
     );
+    incoming.forEach((m) => count(s, { from: them, kind: m.kind || 'text', text: m.text }));
     s.messages.sort((a, b) => a.ts - b.ts);
     if (!onChat) s.unread += incoming.length;
   });
@@ -424,6 +450,7 @@ function messageHtml(m, me, { tail, status, byId, fresh = false }) {
     body = `<p class="msg__bubble">${esc(m.text)}</p>`;
   }
   const reacts = Object.values(m.react || {});
+  if (!m.del && stars.has(m.id)) reacts.push('⭐');
   const orig = m.re && !m.del ? byId.get(m.re) : null;
   const quote = m.re && !m.del
     ? `<button type="button" class="msg__quote" data-goto="${esc(m.re)}"><strong>${orig ? (orig.from === me ? 'You' : esc(store.nameOf(orig.from))) : ''}</strong><span>${esc(snippet(orig))}</span></button>`
@@ -432,14 +459,14 @@ function messageHtml(m, me, { tail, status, byId, fresh = false }) {
     <div class="msg__wrap">
       ${quote}
       ${body}
-      ${reacts.length ? `<span class="msg__react" aria-label="Loved">${reacts.join('')}</span>` : ''}
+      ${reacts.length ? `<span class="msg__react" aria-label="${reacts.includes('⭐') ? 'In Best of us' : 'Loved'}">${reacts.join('')}</span>` : ''}
     </div>
     <span class="msg__time">${time(m.ts)}</span>
     ${status ? `<span class="msg__status">${status}</span>` : ''}
   </li>`;
 }
 
-function openPhoto(id) {
+export function openPhoto(id) {
   media.get(id).then((src) => {
     if (!src) return;
     const d = document.createElement('dialog');
@@ -468,6 +495,7 @@ export function render(view) {
             : `<button type="button" class="tray__item" data-tray="${k}"><span class="tray__icon">${icon}</span><span>${label}</span></button>`
         ).join('')}
       </div>
+      <button class="laterbar" type="button" id="laterbar" hidden></button>
       <div class="replybar" id="replybar" hidden></div>
       <form class="composer" id="chat-form">
         <button class="composer__plus" type="button" id="plus" aria-label="More: photos, kisses, games" aria-expanded="false" aria-controls="tray">${ICONS.plus}</button>
@@ -563,7 +591,7 @@ export function render(view) {
     const msgs = all.filter((m, i) => (m.kind !== 'game' && m.kind !== 'loc') || newestCard[m.kind === 'loc' ? '@loc' : m.g] === i);
     const st = store.get();
     const seeRead = st.readReceipts && st.readOn !== false;
-    const sig = (seeRead ? st.readTs : '') + '#' + msgs.map((m) => m.id + m.st + (m.del ? 'x' : '') + JSON.stringify(m.react || '') + (m.kind === 'game' ? JSON.stringify(gameInfo(m.g)) : m.kind === 'loc' ? locCard.view()?.sig : m.kind === 'task' ? taskCard.card(m.g)?.sig : '')).join('|');
+    const sig = (seeRead ? st.readTs : '') + '#' + msgs.map((m) => m.id + m.st + (m.del ? 'x' : '') + (stars.has(m.id) ? '*' : '') + JSON.stringify(m.react || '') + (m.kind === 'game' ? JSON.stringify(gameInfo(m.g)) : m.kind === 'loc' ? locCard.view()?.sig : m.kind === 'task' ? taskCard.card(m.g)?.sig : '')).join('|');
     if (sig === lastSig) return;
     lastSig = sig;
     if (!msgs.length) {
@@ -602,10 +630,20 @@ export function render(view) {
     markRead();
   };
 
+  const laterBar = view.querySelector('#laterbar');
+  const showLater = () => {
+    const b = later.bar();
+    laterBar.hidden = !b;
+    if (b) laterBar.innerHTML = `<span aria-hidden="true">⏰</span><span class="laterbar__text">${esc(b.text)}</span>${ICONS.chevron}`;
+  };
+  laterBar.addEventListener('click', () => later.open());
+  showLater();
+
   draw();
   clearUnread();
   const unsub = store.subscribe(() => {
     draw();
+    showLater();
     clearUnread();
     showNudge();
   });
@@ -688,6 +726,7 @@ export function render(view) {
     const actions = [
       { label: 'Reply', value: 'reply' },
       ...(m.kind !== 'buzz' ? [{ label: loved ? 'Remove ❤️' : 'Love ❤️', value: 'love' }] : []),
+      ...(m.kind !== 'buzz' ? [{ label: stars.has(id) ? 'Remove from Best of us' : '⭐ Keep in Best of us', value: 'star' }] : []),
       ...(m.kind === 'text' ? [{ label: 'Copy', value: 'copy' }] : []),
       ...(mine ? [{ label: 'Unsend', value: 'unsend', style: 'danger' }] : []),
       { label: 'Cancel', value: null, style: 'ghost' },
@@ -696,6 +735,7 @@ export function render(view) {
     menuOpen = false;
     if (pick === 'reply') setReply(id);
     else if (pick === 'love') toggleReaction(id);
+    else if (pick === 'star') stars.toggle(id);
     else if (pick === 'copy') {
       navigator.clipboard?.writeText(m.text).then(() => toast('Copied'), () => toast('Couldn’t copy'));
     } else if (pick === 'unsend') {
@@ -803,6 +843,7 @@ export function render(view) {
     else if (kind === 'watch') tune.open({ watch: true });
     else if (kind === 'loc') locCard.share();
     else if (kind === 'task') taskCard.give();
+    else if (kind === 'later') later.compose(input.value.trim(), () => { if (input.isConnected) { input.value = ''; paintSend(); } });
   });
   view.querySelector('#photo').addEventListener('click', () => setTimeout(() => showTray(false), 300));
 

@@ -32,6 +32,8 @@ import * as update from './update.js';
 import * as love from './love.js';
 import * as together from './together.js';
 import * as tasks from './tasks.js';
+import * as later from './later.js';
+import * as extras from './extras.js';
 import * as voice from './voice.js';
 import { ICONS } from './icons.js';
 
@@ -415,7 +417,9 @@ const TABS = [
   ['love', 'letter', 'Love'],
   ['settings', 'gear', 'Settings'],
 ];
-const ROUTES = [...TABS.map((t) => t[0]), 'where', 'tasks'];
+// Screens opened from another one (the Us page, or a card in the chat): they get a back button.
+const PUSHED = ['where', 'tasks', ...Object.keys(extras.SCREENS)];
+const ROUTES = [...TABS.map((t) => t[0]), ...PUSHED];
 
 let started = false;
 
@@ -458,6 +462,8 @@ function startApp() {
     started = true;
     push.init();
     love.init(appApi);
+    later.init(appApi);
+    extras.init(appApi);
     chat.init(appApi);
     where.init(appApi);
     games.init(appApi);
@@ -486,6 +492,7 @@ function startApp() {
     store.subscribe(renderUnread);
     window.addEventListener('hashchange', render);
     link.start();
+    setTimeout(() => import('./extras-ui.js').catch(() => {}), 5000); // badges, and screens that open at once
   }
   renderStatus(link.getPresence());
   voice.paint();
@@ -520,7 +527,17 @@ function parseHash() {
 }
 
 const TAB_ORDER = ['chat', 'home', 'games', 'love', 'settings'];
-let tasksFrom = 'home'; // Tasks opens from the Us page or a card in the chat; back goes there
+let cameFrom = 'home'; // a pushed screen opens from the Us page or the chat; back goes there
+
+// Best of us, Wishlist… their screens load the first time one opens.
+const extraScreen = (view, arg, route) => {
+  let off = null;
+  let gone = false;
+  import('./extras-ui.js').then((m) => { if (!gone) off = m.render(view, route); }, () => {
+    if (!gone) view.innerHTML = '<p class="card__hint center">This screen couldn’t load. Check your internet and open it again.</p>';
+  });
+  return () => { gone = true; off?.(); };
+};
 const calm = matchMedia('(prefers-reduced-motion: reduce)');
 
 function render() {
@@ -532,17 +549,18 @@ function render() {
   const moved = !!was && (route !== was || arg !== current.arg);
   if (!moved || calm.matches || !document.startViewTransition || document.hidden) return paint(view, route, arg, moved);
   // A new screen: slide forward (a tab to the right, or into a game or Location) or back, like a native app.
-  const rank = (r, a) => (r === 'where' || r === 'tasks' || a ? 10 : TAB_ORDER.indexOf(r));
+  const rank = (r, a) => (PUSHED.includes(r) || a ? 10 : TAB_ORDER.indexOf(r));
   document.documentElement.dataset.nav = rank(route, arg) < rank(was, current.arg) ? 'back' : 'forward';
   document.startViewTransition(() => paint(view, route, arg, true));
 }
 
 function paint(view, route, arg, moved) {
   current.cleanup?.();
-  if (route === 'tasks' && current.route !== 'tasks') tasksFrom = current.route === 'chat' ? 'chat' : 'home';
+  if (PUSHED.includes(route) && current.route !== route) cameFrom = current.route === 'chat' || route === 'where' ? 'chat' : 'home';
   current = { route, arg, cleanup: null };
   view.className = moved ? 'view view--enter' : 'view'; // the cards arrive one after another
   document.querySelector('.shell')?.setAttribute('data-route', route);
+  document.querySelector('.shell')?.toggleAttribute('data-pushed', PUSHED.includes(route));
   view.innerHTML = '';
   view.scrollTop = 0;
   document.querySelectorAll('.tabbar a').forEach((a) => {
@@ -550,7 +568,7 @@ function paint(view, route, arg, moved) {
     else a.removeAttribute('aria-current');
   });
   const screens = { home: renderHome, chat: chat.render, where: where.render, love: together.render, tasks: tasks.render, games: games.render, settings: renderSettings };
-  const cleanup = screens[route](view, arg);
+  const cleanup = (screens[route] || extraScreen)(view, arg, route);
   current.cleanup = typeof cleanup === 'function' ? cleanup : null;
   refreshTitle();
 }
@@ -559,12 +577,12 @@ function refreshTitle() {
   const t = document.getElementById('title');
   if (!t) return;
   const them = store.nameOf(store.them());
-  const titles = { home: 'Us', chat: them, where: 'Location', tasks: 'Tasks', love: 'Love Notes', games: 'Games', settings: 'Settings' };
+  const titles = { home: 'Us', chat: them, where: 'Location', tasks: 'Tasks', love: 'Love Notes', games: 'Games', settings: 'Settings', ...extras.SCREENS };
   const isChat = current.route === 'chat';
   const inGame = current.route === 'games' && !!current.arg;
   // A screen opened from another one (like a game, or Location) gets the iPhone's back button and a small
   // title in the middle; the main tabs get a large title.
-  const pushed = current.route === 'where' || current.route === 'tasks' || inGame;
+  const pushed = PUSHED.includes(current.route) || inGame;
   t.textContent = inGame ? games.titleOf(current.arg) || 'Games' : titles[current.route] || 'Sweet Nest';
   document.title = `Sweet Nest · ${t.textContent}`;
   // The chat gets an iMessage-style header: their picture and name in the middle, call and location on the right.
@@ -576,7 +594,7 @@ function refreshTitle() {
   document.getElementById('status').hidden = true;
   const back = document.getElementById('back');
   back.hidden = !pushed;
-  const toUs = current.route === 'tasks' && tasksFrom === 'home';
+  const toUs = !inGame && cameFrom === 'home';
   back.href = inGame ? '#/games' : toUs ? '#/home' : '#/chat';
   back.querySelector('span').textContent = inGame ? 'Games' : toUs ? 'Us' : 'Chat';
   document.getElementById('topbar').classList.toggle('topbar--chat', isChat);
@@ -681,6 +699,7 @@ function renderHome(view) {
     </section>
     ${extra.top}
     ${tasks.homeCard()}
+    ${extras.homeCard()}
 
     <section class="group">
       <h2 class="group__title">Send a little something</h2>
@@ -744,7 +763,7 @@ const group = (title, rows, foot = '') => `
   </section>`;
 
 // A bottom sheet with a few fields and Cancel / Save, like editing a contact.
-function editSheet({ title, body, onOpen }) {
+function editSheet({ title, body, onOpen, done = 'Save' }) {
   return new Promise((resolve) => {
     const d = document.createElement('dialog');
     d.className = 'sheet sheet--form';
@@ -753,7 +772,7 @@ function editSheet({ title, body, onOpen }) {
         <div class="sheet__bar">
           <button type="button" class="sheet__btn" data-cancel>Cancel</button>
           <h2 class="sheet__heading">${esc(title)}</h2>
-          <button type="submit" class="sheet__btn sheet__btn--done">Save</button>
+          <button type="submit" class="sheet__btn sheet__btn--done">${done}</button>
         </div>
         <div class="sheet__body">${body}</div>
       </form>`;

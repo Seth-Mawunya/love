@@ -47,6 +47,12 @@ function markRitual(role, ts = Date.now()) {
   });
 }
 
+// Say good morning or good night: a buzz in the chat that counts toward the streak.
+export function say(ritual) {
+  chat.sendBuzz(ritual);
+  markRitual(store.me());
+}
+
 // Days in a row when you both said good morning or good night.
 export function ritualStreak() {
   const r = store.get().rituals;
@@ -293,8 +299,7 @@ export function homeCards() {
 export function bindHome(view) {
   view.querySelectorAll('[data-ritual]').forEach((b) =>
     b.addEventListener('click', () => {
-      chat.sendBuzz(b.dataset.ritual);
-      markRitual(store.me());
+      say(b.dataset.ritual);
       api.rerender();
     })
   );

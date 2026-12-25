@@ -30,6 +30,10 @@ let retryTimer = null;
 let dialedAt = 0;
 let redialing = false;
 let theyLeft = false; // my love stepped out of the app during the call
+let callId = ''; // both phones know a call by the same id, so it's in the call list once
+let callBy = null; // who called
+let log = () => {}; // set by extras.js: keeps the call list
+export const setLog = (fn) => { log = fn; };
 const listeners = new Set();
 
 const name = () => store.nameOf(store.them());
@@ -258,6 +262,7 @@ export async function start() {
       body: 'wants to talk while you play. Open Sweet Nest!',
       path: /^#\/[\w/-]*$/.test(location.hash) ? location.hash : '#/games',
     });
+    log({ id: store.uid(), ts: Date.now(), dur: 0, by: store.me(), missed: true });
     toast(sent ? `${name()} isn’t in the app. I let them know you want to talk 📞` : `${name()} isn’t in the app right now. Calls work when you’re both here.`, { ms: 5000 });
     return;
   }
@@ -267,7 +272,9 @@ export async function start() {
     toast(micError(e));
     return;
   }
-  const c = link.call(local);
+  callId = store.uid();
+  callBy = store.me();
+  const c = link.call(local, { kind: 'voice', id: callId });
   if (!c) {
     stopLocal();
     toast('Couldn’t start the call. Try again in a moment.');
@@ -306,6 +313,8 @@ function incoming(c) {
   }
   mc = c;
   muted = false;
+  callId = typeof c.metadata?.id === 'string' ? c.metadata.id.slice(0, 24) : store.uid();
+  callBy = store.them();
   wire(c);
   set('ringing');
   startRing();
@@ -359,6 +368,7 @@ function end(tellThem) {
   try { c?.close(); } catch { /* ignore */ }
   stopLocal();
   if (sound) sound.srcObject = null;
+  log({ id: callId, ts: wasLive ? startedAt : Date.now(), dur: wasLive ? Math.round((Date.now() - startedAt) / 1000) : 0, by: callBy, missed: !wasLive });
   if (wasLive) toast(`📞 Call ended · ${fmt(Date.now() - startedAt)}`);
   set('idle');
 }

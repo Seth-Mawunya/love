@@ -47,6 +47,18 @@ const DEFAULTS = {
   readTs: 0, // they've read my messages up to this time…
   readAt: 0, // …and when they did
   readSent: 0, // I've told them I read theirs up to this time
+  // Lifetime counts (they keep going even when old messages are tidied out of the chat)
+  counts: { from: 0, msg: { a: 0, b: 0 }, voice: { a: 0, b: 0 }, photo: { a: 0, b: 0 }, night: { a: 0, b: 0 } }, // from: when counting began
+  scheduled: [], // "Send later" texts waiting for their moment { id, text, at, ts, posted } (see later.js)
+  // The rest is in extras.js
+  stars: [], // messages kept in "Best of us" { id, from, kind, text, media, dur, ts, by, sts, del }
+  callLog: [], // the calls you've had { id, ts, dur, by, missed }
+  wishes: [], // shared gift wishlist { id, text, by, got, gotAt, ts, del }
+  giftsMine: [], // my private gift ideas for my love { id, text, done, ts }: never sent anywhere, not even to the backup
+  visit: { date: '', ts: 0 }, // our next visit's date (last one to change it wins)
+  visitItems: [], // packing list for the visit { id, text, by, done, doneAt, ts, del }
+  sleepNights: {}, // 'YYYY-MM-DD' -> { a: startTs, b: startTs, aEnd: 0, bEnd: 0 } when you fell asleep together
+  badges: [], // ids of badges you've earned (see badges.js); they never un-earn
 };
 
 const clone = (o) => JSON.parse(JSON.stringify(o));

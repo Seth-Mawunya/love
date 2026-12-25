@@ -4,7 +4,7 @@
 // until the other phone picks them up. Photos and voice notes go there too, locked the same way.
 // Only your two phones know the code, so the server only ever sees scrambled text.
 import * as store from './store.js';
-import { nestPath } from './server.js';
+import { nestPath, SERVER } from './server.js';
 
 const MAX_BODY = 900000; // characters in one delivery
 const PART = 900000; // characters in one piece of a photo or voice note
@@ -123,6 +123,32 @@ async function flush() {
   }
   sending = false;
   if (outbox.length && !timer) timer = setTimeout(flush, BATCH_MS);
+}
+
+/* ---------- send later ---------- */
+
+// Can the server hold messages? False only when it answers and says it can't (an older server);
+// with no internet we don't know, so the message is kept here and tried again.
+let holds = false;
+export async function canHold() {
+  if (holds) return true;
+  try { holds = !!(await (await fetch(SERVER + '/')).json()).later; } catch { return true; }
+  return holds;
+}
+
+// Asks the server to hold a message, locked, and deliver it at `at` (see later.js). The same id replaces
+// an earlier one. Throws if it couldn't.
+export async function hold(msg, { id, at, note = null }) {
+  const body = await lock({ from: store.me(), list: [msg] });
+  const res = await fetch(`${await base()}/later/${store.them()}/${encodeURIComponent(id)}`, { method: 'POST', body: JSON.stringify({ at, note, body }) });
+  if (!res.ok) throw new Error('later ' + res.status);
+}
+
+// Takes it back. False if it had already gone out. Throws if the server can't be reached.
+export async function release(id) {
+  const res = await fetch(`${await base()}/later/${store.them()}/${encodeURIComponent(id)}`, { method: 'DELETE' });
+  if (!res.ok) throw new Error('later ' + res.status);
+  return !!(await res.json()).gone;
 }
 
 /* ---------- photos and voice notes ---------- */
